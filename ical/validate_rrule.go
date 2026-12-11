@@ -18,6 +18,11 @@ func validateUntil(rule *rrule.RRule, dtstart model.DateTimeForm) error {
 	case model.DateTimeFormDate:
 		want = rrule.UntilFormDate
 	case model.DateTimeFormFloating:
+		// RFC 5545 asks for local time here but then says any DATE-TIME UNTIL must
+		// be UTC, so accept both.
+		if rule.Until.Form == rrule.UntilFormUTC {
+			return nil
+		}
 		want = rrule.UntilFormFloating
 	case model.DateTimeFormUTC, model.DateTimeFormLocalTZ:
 		want = rrule.UntilFormUTC
