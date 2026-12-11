@@ -70,7 +70,8 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 
 // isRFCDefinedProperty reports whether name is a property defined by RFC 5545.
 // Such names must not be accepted as iana-prop inside VALARM unless the alarm
-// productions list them.
+// productions list them. UID and RELATED-TO are left out because RFC 9074
+// allows them in VALARM.
 func isRFCDefinedProperty(name string) bool {
 	switch name {
 	case model.PropAction,
@@ -98,7 +99,6 @@ func isRFCDefinedProperty(name string) bool {
 		model.PropPriority,
 		model.PropRDate,
 		model.PropRecurrenceID,
-		model.PropRelatedTo,
 		model.PropRepeat,
 		model.PropRequestStatus,
 		model.PropResources,
@@ -113,7 +113,6 @@ func isRFCDefinedProperty(name string) bool {
 		model.PropTZOffsetFrom,
 		model.PropTZOffsetTo,
 		model.PropTZURL,
-		model.PropUID,
 		model.PropURL,
 		model.PropCalscale,
 		model.PropMethod,
