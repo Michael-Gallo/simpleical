@@ -42,6 +42,18 @@ If you expect exactly one `VCALENDAR`, use `ical.ReadSingle`, which returns a si
 calendar, err := ical.ReadSingle(strings.NewReader(icalData))
 ```
 
+## Working with times
+
+Do not use `DateTime.Time` as an instant: it holds the date and time exactly as written, so `DTSTART;TZID=America/New_York:20250101T090000` has a `Time` of 09:00 UTC. Call `Resolve` to get the real instant. Its argument is the location for floating and all-day values, which have no time zone; `nil` means UTC.
+
+```go
+start, err := event.Start.Resolve(time.Local)
+if errors.Is(err, model.ErrUnknownTimeZone) {
+	// The TZID is not in Go's time zone database (for example
+	// "W. Europe Standard Time"). Use the calendar's VTIMEZONE instead.
+}
+```
+
 ## Performance
 
 These numbers measure each library’s public parse entrypoint on the same ICS bytes.

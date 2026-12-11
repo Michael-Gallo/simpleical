@@ -38,6 +38,17 @@ func ExampleNewLocalTZDateTime() {
 	// Output: true America/New_York
 }
 
+func ExampleDateTime_Resolve() {
+	dt := model.NewLocalTZDateTime(time.Date(2025, 1, 1, 9, 0, 0, 0, time.UTC), "America/New_York")
+	instant, err := dt.Resolve(nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(instant.Format(time.RFC3339))
+	// Output: 2025-01-01T09:00:00-05:00
+}
+
 func ExampleDateTime_IsDate() {
 	dt := model.NewDate(time.Date(1997, 11, 2, 0, 0, 0, 0, time.UTC))
 	fmt.Println(dt.IsDate())

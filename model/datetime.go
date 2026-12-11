@@ -4,7 +4,11 @@
 
 package model
 
-import "time"
+import (
+	"errors"
+	"fmt"
+	"time"
+)
 
 // DateTimeForm identifies which RFC 5545 DATE / DATE-TIME form a value uses.
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.4
@@ -46,6 +50,84 @@ func (d DateTime) IsDate() bool {
 // IsUTC reports whether this value is UTC DATE-TIME form.
 func (d DateTime) IsUTC() bool {
 	return d.Form == DateTimeFormUTC
+}
+
+// ErrUnknownTimeZone is returned by DateTime.Resolve for a TZID that is not in
+// Go's time zone database.
+var ErrUnknownTimeZone = errors.New("unknown time zone")
+
+var errUnsetDateTime = errors.New("cannot resolve an unset DateTime")
+
+// Resolve returns the instant d refers to.
+//
+// A UTC value is returned as is. A value with a TZID is read as local time in
+// that zone, which must be in Go's time zone database; otherwise the error wraps
+// ErrUnknownTimeZone, and the caller can use the calendar's VTIMEZONE instead.
+// Floating values, and DATE values (as midnight), are read as local time in
+// floating, or in UTC if floating is nil. An unset DateTime is an error.
+//
+// A local time that a UTC offset change repeats or skips is read with the offset
+// from before the change, as RFC 5545 section 3.3.5 requires.
+func (d DateTime) Resolve(floating *time.Location) (time.Time, error) {
+	switch d.Form {
+	case DateTimeFormUTC:
+		return d.Time, nil
+	case DateTimeFormLocalTZ:
+		loc, err := loadTZID(d.TZID)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return inLocation(d.Time, loc), nil
+	case DateTimeFormFloating, DateTimeFormDate:
+		if floating == nil {
+			floating = time.UTC
+		}
+		return inLocation(d.Time, floating), nil
+	}
+	return time.Time{}, errUnsetDateTime
+}
+
+// loadTZID loads the location a TZID names. TZIDs are untrusted, so names that
+// mean the host's zone, or that Go reads as UTC, count as unknown.
+func loadTZID(tzid string) (*time.Location, error) {
+	switch tzid {
+	case "", "Local", "localtime":
+		return nil, fmt.Errorf("%w: TZID %q", ErrUnknownTimeZone, tzid)
+	}
+	loc, err := time.LoadLocation(tzid)
+	if err != nil {
+		return nil, fmt.Errorf("%w: TZID %q", ErrUnknownTimeZone, tzid)
+	}
+	return loc, nil
+}
+
+// inLocation reads the civil fields of t as local time in loc. It exists because
+// time.Date does not say which offset it picks for a repeated or skipped time.
+func inLocation(t time.Time, loc *time.Location) time.Time {
+	civil := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+	local := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), loc)
+
+	// A change from offset a to b repeats or skips the civil times between
+	// change+a and change+b, so see if civil falls there for either change that
+	// bounds local.
+	start, end := local.ZoneBounds()
+	for _, change := range [...]time.Time{start, end} {
+		if change.IsZero() {
+			continue
+		}
+		_, before := change.Add(-time.Second).Zone()
+		_, after := change.Zone()
+		sinceChange := civil.Sub(change)
+		if sinceChange >= seconds(min(before, after)) && sinceChange < seconds(max(before, after)) {
+			return civil.Add(-seconds(before)).In(loc)
+		}
+	}
+	return local
+}
+
+// seconds converts a UTC offset in seconds to a Duration.
+func seconds(offset int) time.Duration {
+	return time.Duration(offset) * time.Second
 }
 
 // NewUTCDateTime builds a UTC DATE-TIME from a time.Time (civil fields used).
