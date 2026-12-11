@@ -77,7 +77,7 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 			tzProp.Rdate = append(tzProp.Rdate, parsedTime)
 		}
 	case model.PropTZName:
-		tzProp.TimeZoneName = append(tzProp.TimeZoneName, value)
+		return appendTextProperty(&tzProp.TimeZoneName, value, params)
 	case model.PropRRule:
 		rule, err := rrule.ParseRRule(value)
 		if err != nil {

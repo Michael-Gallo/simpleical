@@ -12,6 +12,9 @@ type TextValue struct {
 	Value    string
 	Language string
 	Altrep   string
+
+	// OtherParams holds any other parameters. It is nil when there are none.
+	OtherParams map[string]string
 }
 
 // RelatedToValue is a RELATED-TO property value with optional RELTYPE.
@@ -19,6 +22,9 @@ type TextValue struct {
 type RelatedToValue struct {
 	Value   string
 	RelType string
+
+	// OtherParams holds any other parameters. It is nil when there are none.
+	OtherParams map[string]string
 }
 
 // Period is an iCalendar PERIOD value: either start/end or start/duration.

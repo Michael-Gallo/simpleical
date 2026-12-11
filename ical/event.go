@@ -65,8 +65,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 		event.RecurrenceIDRange = rangeParam
 		return nil
 	case model.PropContact:
-		event.Contacts = append(event.Contacts, value)
-		return nil
+		return appendTextProperty(&event.Contacts, value, params)
 
 	case model.PropStatus:
 		status, err := parseEventStatus(value)
