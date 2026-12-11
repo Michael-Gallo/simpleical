@@ -1,6 +1,7 @@
 package ical_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -109,4 +110,50 @@ func ExampleReadSingle_file() {
 	// Output:
 	// -//Event//Event Calendar//EN
 	// GREGORIAN
+}
+
+// ExampleParseError demonstrates finding out which part of the input is invalid.
+func ExampleParseError() {
+	file, err := os.Open("../test/test_data/parse_errors/invalid_text_escape_folded.ical")
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	_, err = ical.Read(file)
+	var parseErr *ical.ParseError
+	if errors.As(err, &parseErr) {
+		fmt.Println(parseErr.Line)
+		fmt.Println(parseErr.Component)
+		fmt.Println(parseErr.Property)
+		fmt.Println(parseErr.Err)
+	}
+	// Output:
+	// 11
+	// VEVENT
+	// SUMMARY
+	// invalid TEXT escape sequence
+}
+
+func ExampleParseError_Error() {
+	file, err := os.Open("../test/test_data/parse_errors/invalid_text_escape_folded.ical")
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	_, err = ical.Read(file)
+	fmt.Println(err)
+	// Output:
+	// line 11: VEVENT SUMMARY: invalid TEXT escape sequence
+}
+
+func ExampleParseError_Unwrap() {
+	err := &ical.ParseError{Line: 12, Component: "VEVENT", Property: "SUMMARY", Err: errors.ErrUnsupported}
+
+	fmt.Println(err.Unwrap())
+	fmt.Println(errors.Is(err, errors.ErrUnsupported))
+	// Output:
+	// unsupported operation
+	// true
 }

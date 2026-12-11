@@ -36,10 +36,19 @@ defer file.Close()
 calendars, err := ical.Read(file)
 ```
 
-If you expect exactly one `VCALENDAR`, use `ical.ReadSingle`, which returns a single `*model.Calendar` and fails with `ErrContentAfterEndBlock` if anything (including a second calendar) follows `END:VCALENDAR`:
+If you expect exactly one `VCALENDAR`, use `ical.ReadSingle`, which returns a single `*model.Calendar` and fails if anything (including a second calendar) follows `END:VCALENDAR`:
 
 ```go
 calendar, err := ical.ReadSingle(strings.NewReader(icalData))
+```
+
+Invalid input returns an `*ical.ParseError`, which says where the problem is:
+
+```go
+var parseErr *ical.ParseError
+if errors.As(err, &parseErr) {
+	fmt.Println(parseErr) // line 12: VEVENT SUMMARY: invalid TEXT escape sequence
+}
 ```
 
 ## Performance
