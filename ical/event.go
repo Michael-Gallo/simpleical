@@ -187,14 +187,11 @@ func validateEvent(event *model.Event, method string) error {
 	if method == "" && event.Start.IsZero() {
 		return icalerr.ErrMissingEventDTStartProperty
 	}
-	if err := validateUntil(event.RRule, event.Start.Form); err != nil {
-		return err
-	}
 	if !event.Start.IsZero() && !event.End.IsZero() && event.Start.IsDate() != event.End.IsDate() {
 		return icalerr.ErrMismatchedDateValueTypes
 	}
 	if event.Duration != 0 && event.Start.IsDate() && event.Duration%(24*time.Hour) != 0 {
 		return icalerr.ErrDateDurationMustBeDayOrWeek
 	}
-	return nil
+	return validateUntil(event.RRule, event.Start.Form)
 }
