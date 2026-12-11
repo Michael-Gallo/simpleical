@@ -34,6 +34,9 @@ const (
 // beginVCalendarLine is the content line that opens a VCALENDAR object.
 const beginVCalendarLine = "BEGIN:VCALENDAR"
 
+// utf8BOM is the byte order mark some producers write at the start of a file.
+const utf8BOM = "\ufeff"
+
 // maxPhysicalLineBytes is the maximum size of a single physical line token.
 // RFC 5545 folds at 75 octets, but unfolded logical lines may be longer.
 const maxPhysicalLineBytes = 4 * 1024 * 1024
@@ -85,21 +88,40 @@ func Read(reader io.Reader) ([]*model.Calendar, error) {
 	// unfolded line exceeds it, up to maxPhysicalLineBytes. Preallocating a large
 	// buffer per Read call dominated allocation counts for small calendars.
 	scanner.Buffer(nil, maxPhysicalLineBytes)
+
+	calendars, err := readCalendars(scanner, reusableParams)
+	// When the reader fails mid-line, the scanner still yields the truncated line.
+	// The reader's error is the real cause of any parse error that line produces.
+	if readErr := scanner.Err(); readErr != nil {
+		return nil, fmt.Errorf("error reading iCalendar data: %w", readErr)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return calendars, nil
+}
+
+// readCalendars parses every VCALENDAR the scanner yields. It does not check
+// scanner.Err, so its result only stands if the caller finds that nil.
+func readCalendars(scanner *bufio.Scanner, reusableParams map[string]string) ([]*model.Calendar, error) {
 	var pending string
 	var hasPending bool
 	var calendars []*model.Calendar
 
-	for {
+	for first := true; ; first = false {
 		line, ok := nextLogicalLine(scanner, &pending, &hasPending)
 		if !ok {
 			break
 		}
+		if first {
+			line = strings.TrimPrefix(line, utf8BOM)
+			if line == "" {
+				continue
+			}
+		}
 		// Trailing whitespace on BEGIN/END is common in real producers; trim only
 		// for the structural match so property values stay byte-exact.
 		if !strings.EqualFold(strings.TrimRight(line, " \t"), beginVCalendarLine) {
-			if line == "" {
-				return nil, icalerr.ErrInvalidCalendarEmptyLine
-			}
 			if len(calendars) > 0 {
 				return nil, icalerr.ErrContentAfterEndBlock
 			}
@@ -113,9 +135,6 @@ func Read(reader io.Reader) ([]*model.Calendar, error) {
 		calendars = append(calendars, calendar)
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading iCalendar data: %w", err)
-	}
 	if len(calendars) == 0 {
 		return nil, icalerr.ErrNoCalendarFound
 	}
@@ -136,10 +155,6 @@ func parseOneCalendar(scanner *bufio.Scanner, pending *string, hasPending *bool,
 		line, ok := nextLogicalLine(scanner, pending, hasPending)
 		if !ok {
 			break
-		}
-
-		if line == "" {
-			return nil, icalerr.ErrInvalidCalendarEmptyLine
 		}
 
 		clear(reusableParams)
@@ -190,31 +205,42 @@ func parseOneCalendar(scanner *bufio.Scanner, pending *string, hasPending *bool,
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading iCalendar data: %w", err)
-	}
-
 	return nil, icalerr.ErrInvalidCalendarFormatMissingEnd
 }
 
+// nextPhysicalLine returns the next line that is not empty.
+func nextPhysicalLine(scanner *bufio.Scanner) (string, bool) {
+	for scanner.Scan() {
+		if line := scanner.Text(); line != "" {
+			return line, true
+		}
+	}
+	return "", false
+}
+
 // nextLogicalLine returns the next RFC 5545 content line after unfolding.
-// Trailing value whitespace is preserved.
+// Trailing value whitespace is preserved. Blank lines are skipped as if they were
+// absent, so a continuation that follows one still belongs to the line before it.
 func nextLogicalLine(scanner *bufio.Scanner, pending *string, hasPending *bool) (string, bool) {
 	var line string
 	if *hasPending {
 		line = *pending
 		*hasPending = false
-	} else if scanner.Scan() {
-		line = scanner.Text()
 	} else {
-		return "", false
+		var ok bool
+		if line, ok = nextPhysicalLine(scanner); !ok {
+			return "", false
+		}
 	}
 
 	var b strings.Builder
 	folded := false
-	for scanner.Scan() {
-		next := scanner.Text()
-		if len(next) > 0 && (next[0] == ' ' || next[0] == '\t') {
+	for {
+		next, ok := nextPhysicalLine(scanner)
+		if !ok {
+			break
+		}
+		if next[0] == ' ' || next[0] == '\t' {
 			if !folded {
 				b.Grow(len(line) + len(next))
 				b.WriteString(line)
