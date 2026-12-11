@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/michael-gallo/simpleical/icaldur"
+	"github.com/michael-gallo/simpleical/internal/icaldur"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
 )

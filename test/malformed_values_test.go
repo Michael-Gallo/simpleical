@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/michael-gallo/simpleical/ical"
-	"github.com/michael-gallo/simpleical/icaldur"
+	"github.com/michael-gallo/simpleical/internal/icaldur"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/stretchr/testify/require"
 )
