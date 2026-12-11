@@ -106,8 +106,8 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyWeekly,
 				Interval:  1,
 				ByDay: []ByDay{
-					{Weekday: WeekdayMonday, Interval: 1},
-					{Weekday: WeekdayTuesday, Interval: 1},
+					{Weekday: WeekdayMonday},
+					{Weekday: WeekdayTuesday},
 				},
 				WKST: WeekdaySunday,
 			},
@@ -146,10 +146,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyMonthly,
 				Interval:  2,
-				ByDay: []ByDay{{
-					Weekday:  WeekdayTuesday,
-					Interval: 1,
-				}},
+				ByDay:     []ByDay{{Weekday: WeekdayTuesday}},
 			},
 			expectError: nil,
 		},
@@ -170,7 +167,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyYearly,
 				Interval:  1,
-				ByDay:     []ByDay{{Weekday: WeekdayMonday, Interval: 20, Ordinal: true}},
+				ByDay:     []ByDay{{Weekday: WeekdayMonday, Ordinal: 20}},
 			},
 			expectError: nil,
 		},
@@ -180,7 +177,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyYearly,
 				Interval:  1,
-				ByWeekNo:  []int8{-2},
+				ByWeekNo:  []int{-2},
 			},
 			expectError: nil,
 		},
@@ -190,7 +187,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyYearly,
 				Interval:  1,
-				ByWeekNo:  []int8{1},
+				ByWeekNo:  []int{1},
 			},
 			expectError: nil,
 		},
@@ -200,7 +197,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyYearly,
 				Interval:  1,
-				ByWeekNo:  []int8{1, -2},
+				ByWeekNo:  []int{1, -2},
 			},
 			expectError: nil,
 		},
@@ -216,7 +213,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyYearly,
 				Interval:  1,
-				ByWeekNo:  []int8{-53},
+				ByWeekNo:  []int{-53},
 			},
 			expectError: nil,
 		},
@@ -226,7 +223,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyYearly,
 				Interval:  1,
-				ByWeekNo:  []int8{53},
+				ByWeekNo:  []int{53},
 			},
 			expectError: nil,
 		},
@@ -271,7 +268,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyDaily,
 				Interval:  1,
-				Until:     new(time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC)),
+				Until:     &Until{Time: time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC), Form: UntilFormUTC},
 			},
 			expectError: nil,
 		},
@@ -336,7 +333,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyDaily,
 				Interval:  1,
-				BySecond:  []uint8{60},
+				BySecond:  []int{60},
 			},
 		},
 		{
@@ -355,10 +352,9 @@ func TestParseRRule(t *testing.T) {
 			name:  "DATE form UNTIL",
 			input: "FREQ=DAILY;UNTIL=19971224",
 			want: &RRule{
-				Frequency:   FrequencyDaily,
-				Interval:    1,
-				Until:       new(time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC)),
-				UntilIsDate: true,
+				Frequency: FrequencyDaily,
+				Interval:  1,
+				Until:     &Until{Time: time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC), Form: UntilFormDate},
 			},
 		},
 		{
@@ -367,7 +363,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyMonthly,
 				Interval:  1,
-				ByDay:     []ByDay{{Weekday: WeekdayMonday, Interval: 1, Ordinal: true}},
+				ByDay:     []ByDay{{Weekday: WeekdayMonday, Ordinal: 1}},
 			},
 		},
 		{
@@ -424,7 +420,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyDaily,
 				Interval:  1,
-				BySecond:  []uint8{15, 35},
+				BySecond:  []int{15, 35},
 			},
 			expectError: nil,
 		},
@@ -445,7 +441,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyWeekly,
 				Interval:  1,
-				Until:     new(time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC)),
+				Until:     &Until{Time: time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC), Form: UntilFormUTC},
 			},
 			expectError: nil,
 		},
@@ -466,8 +462,8 @@ func TestParseRRule(t *testing.T) {
 				Interval:  1,
 				Count:     new(10),
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayThursday},
 				},
 			},
 			expectError: nil,
@@ -478,11 +474,11 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyWeekly,
 				Interval:  2,
-				Until:     new(time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC)),
+				Until:     &Until{Time: time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC), Form: UntilFormUTC},
 				ByDay: []ByDay{
-					{Weekday: WeekdayMonday, Interval: 1},
-					{Weekday: WeekdayWednesday, Interval: 1},
-					{Weekday: WeekdayFriday, Interval: 1},
+					{Weekday: WeekdayMonday},
+					{Weekday: WeekdayWednesday},
+					{Weekday: WeekdayFriday},
 				},
 			},
 			expectError: nil,
@@ -495,8 +491,8 @@ func TestParseRRule(t *testing.T) {
 				Interval:  2,
 				Count:     new(8),
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayThursday},
 				},
 			},
 			expectError: nil,
@@ -509,7 +505,7 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyMonthly,
 				Interval:  1,
 				Count:     new(10),
-				ByDay:     []ByDay{{Weekday: WeekdayFriday, Interval: 1, Ordinal: true}},
+				ByDay:     []ByDay{{Weekday: WeekdayFriday, Ordinal: 1}},
 			},
 			expectError: nil,
 		},
@@ -519,8 +515,8 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyMonthly,
 				Interval:  1,
-				Until:     new(time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC)),
-				ByDay:     []ByDay{{Weekday: WeekdayFriday, Interval: 1, Ordinal: true}},
+				Until:     &Until{Time: time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC), Form: UntilFormUTC},
+				ByDay:     []ByDay{{Weekday: WeekdayFriday, Ordinal: 1}},
 			},
 			expectError: nil,
 		},
@@ -532,8 +528,8 @@ func TestParseRRule(t *testing.T) {
 				Interval:  2,
 				Count:     new(10),
 				ByDay: []ByDay{
-					{Weekday: WeekdaySunday, Interval: 1, Ordinal: true},
-					{Weekday: WeekdaySunday, Interval: -1, Ordinal: true},
+					{Weekday: WeekdaySunday, Ordinal: 1},
+					{Weekday: WeekdaySunday, Ordinal: -1},
 				},
 			},
 			expectError: nil,
@@ -545,7 +541,7 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyMonthly,
 				Interval:  1,
 				Count:     new(6),
-				ByDay:     []ByDay{{Weekday: WeekdayMonday, Interval: -2, Ordinal: true}},
+				ByDay:     []ByDay{{Weekday: WeekdayMonday, Ordinal: -2}},
 			},
 			expectError: nil,
 		},
@@ -601,7 +597,7 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyYearly,
 				Interval:  1,
 				ByMonth:   []int{3},
-				ByDay:     []ByDay{{Weekday: WeekdayThursday, Interval: 1}},
+				ByDay:     []ByDay{{Weekday: WeekdayThursday}},
 			},
 			expectError: nil,
 		},
@@ -612,7 +608,7 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyYearly,
 				Interval:  1,
 				ByMonth:   []int{6, 7, 8},
-				ByDay:     []ByDay{{Weekday: WeekdayThursday, Interval: 1}},
+				ByDay:     []ByDay{{Weekday: WeekdayThursday}},
 			},
 			expectError: nil,
 		},
@@ -622,7 +618,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency:  FrequencyMonthly,
 				Interval:   1,
-				ByDay:      []ByDay{{Weekday: WeekdayFriday, Interval: 1}},
+				ByDay:      []ByDay{{Weekday: WeekdayFriday}},
 				ByMonthDay: []int{13},
 			},
 			expectError: nil,
@@ -634,7 +630,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyHourly,
 				Interval:  3,
-				Until:     new(time.Date(1997, 9, 2, 17, 0, 0, 0, time.UTC)),
+				Until:     &Until{Time: time.Date(1997, 9, 2, 17, 0, 0, 0, time.UTC), Form: UntilFormUTC},
 			},
 			expectError: nil,
 		},
@@ -674,11 +670,11 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyWeekly,
 				Interval:  1,
-				Until:     new(time.Date(1997, 10, 7, 0, 0, 0, 0, time.UTC)),
+				Until:     &Until{Time: time.Date(1997, 10, 7, 0, 0, 0, 0, time.UTC), Form: UntilFormUTC},
 				WKST:      WeekdaySunday,
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayThursday},
 				},
 			},
 			expectError: nil,
@@ -689,12 +685,12 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyWeekly,
 				Interval:  2,
-				Until:     new(time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC)),
+				Until:     &Until{Time: time.Date(1997, 12, 24, 0, 0, 0, 0, time.UTC), Form: UntilFormUTC},
 				WKST:      WeekdaySunday,
 				ByDay: []ByDay{
-					{Weekday: WeekdayMonday, Interval: 1},
-					{Weekday: WeekdayWednesday, Interval: 1},
-					{Weekday: WeekdayFriday, Interval: 1},
+					{Weekday: WeekdayMonday},
+					{Weekday: WeekdayWednesday},
+					{Weekday: WeekdayFriday},
 				},
 			},
 			expectError: nil,
@@ -708,8 +704,8 @@ func TestParseRRule(t *testing.T) {
 				Count:     new(8),
 				WKST:      WeekdaySunday,
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayThursday},
 				},
 			},
 			expectError: nil,
@@ -721,8 +717,8 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyYearly,
 				Interval:  1,
-				ByWeekNo:  []int8{20},
-				ByDay:     []ByDay{{Weekday: WeekdayMonday, Interval: 1}},
+				ByWeekNo:  []int{20},
+				ByDay:     []ByDay{{Weekday: WeekdayMonday}},
 			},
 			expectError: nil,
 		},
@@ -765,11 +761,11 @@ func TestParseRRule(t *testing.T) {
 				Interval:  1,
 				Count:     new(3),
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayWednesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayWednesday},
+					{Weekday: WeekdayThursday},
 				},
-				BySetPos: []int16{3},
+				BySetPos: []int{3},
 			},
 			expectError: nil,
 		},
@@ -780,11 +776,11 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyMonthly,
 				Interval:  1,
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayWednesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayWednesday},
+					{Weekday: WeekdayThursday},
 				},
-				BySetPos: []int16{366},
+				BySetPos: []int{366},
 			},
 			expectError: nil,
 		},
@@ -795,11 +791,11 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyMonthly,
 				Interval:  1,
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayWednesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayWednesday},
+					{Weekday: WeekdayThursday},
 				},
-				BySetPos: []int16{1, -1},
+				BySetPos: []int{1, -1},
 			},
 			expectError: nil,
 		},
@@ -810,13 +806,13 @@ func TestParseRRule(t *testing.T) {
 				Frequency: FrequencyMonthly,
 				Interval:  1,
 				ByDay: []ByDay{
-					{Weekday: WeekdayMonday, Interval: 1},
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdayWednesday, Interval: 1},
-					{Weekday: WeekdayThursday, Interval: 1},
-					{Weekday: WeekdayFriday, Interval: 1},
+					{Weekday: WeekdayMonday},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdayWednesday},
+					{Weekday: WeekdayThursday},
+					{Weekday: WeekdayFriday},
 				},
-				BySetPos: []int16{-2},
+				BySetPos: []int{-2},
 			},
 			expectError: nil,
 		},
@@ -828,7 +824,7 @@ func TestParseRRule(t *testing.T) {
 				Frequency:  FrequencyYearly,
 				Interval:   4,
 				ByMonth:    []int{11},
-				ByDay:      []ByDay{{Weekday: WeekdayTuesday, Interval: 1}},
+				ByDay:      []ByDay{{Weekday: WeekdayTuesday}},
 				ByMonthDay: []int{2, 3, 4, 5, 6, 7, 8},
 			},
 			expectError: nil,
@@ -839,7 +835,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency:  FrequencyMonthly,
 				Interval:   1,
-				ByDay:      []ByDay{{Weekday: WeekdaySaturday, Interval: 1}},
+				ByDay:      []ByDay{{Weekday: WeekdaySaturday}},
 				ByMonthDay: []int{7, 8, 9, 10, 11, 12, 13},
 			},
 			expectError: nil,
@@ -851,8 +847,8 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyDaily,
 				Interval:  1,
-				ByHour:    []uint8{9, 10, 11, 12, 13, 14, 15, 16},
-				ByMinute:  []uint8{0, 20, 40},
+				ByHour:    []int{9, 10, 11, 12, 13, 14, 15, 16},
+				ByMinute:  []int{0, 20, 40},
 			},
 			expectError: nil,
 		},
@@ -862,7 +858,7 @@ func TestParseRRule(t *testing.T) {
 			want: &RRule{
 				Frequency: FrequencyMinutely,
 				Interval:  20,
-				ByHour:    []uint8{9, 10, 11, 12, 13, 14, 15, 16},
+				ByHour:    []int{9, 10, 11, 12, 13, 14, 15, 16},
 			},
 			expectError: nil,
 		},
@@ -876,8 +872,8 @@ func TestParseRRule(t *testing.T) {
 				Count:     new(4),
 				WKST:      WeekdayMonday,
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdaySunday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdaySunday},
 				},
 			},
 			expectError: nil,
@@ -891,8 +887,8 @@ func TestParseRRule(t *testing.T) {
 				Count:     new(4),
 				WKST:      WeekdaySunday,
 				ByDay: []ByDay{
-					{Weekday: WeekdayTuesday, Interval: 1},
-					{Weekday: WeekdaySunday, Interval: 1},
+					{Weekday: WeekdayTuesday},
+					{Weekday: WeekdaySunday},
 				},
 			},
 			expectError: nil,
@@ -931,7 +927,7 @@ func TestParseByDay(t *testing.T) {
 		{
 			name:            "String with just weekday",
 			input:           "MO",
-			expectedInt:     1,
+			expectedInt:     0,
 			expectedWeekDay: WeekdayMonday,
 			expectError:     nil,
 		},
@@ -945,7 +941,7 @@ func TestParseByDay(t *testing.T) {
 		{
 			name:            "String with just Tuesday",
 			input:           "TU",
-			expectedInt:     1,
+			expectedInt:     0,
 			expectedWeekDay: WeekdayTuesday,
 			expectError:     nil,
 		},
@@ -959,7 +955,7 @@ func TestParseByDay(t *testing.T) {
 		{
 			name:            "String with just Wednesday",
 			input:           "WE",
-			expectedInt:     1,
+			expectedInt:     0,
 			expectedWeekDay: WeekdayWednesday,
 			expectError:     nil,
 		},
@@ -973,7 +969,7 @@ func TestParseByDay(t *testing.T) {
 		{
 			name:            "String with just Thursday",
 			input:           "TH",
-			expectedInt:     1,
+			expectedInt:     0,
 			expectedWeekDay: WeekdayThursday,
 			expectError:     nil,
 		},
@@ -987,7 +983,7 @@ func TestParseByDay(t *testing.T) {
 		{
 			name:            "String with just Friday",
 			input:           "FR",
-			expectedInt:     1,
+			expectedInt:     0,
 			expectedWeekDay: WeekdayFriday,
 			expectError:     nil,
 		},
@@ -1001,7 +997,7 @@ func TestParseByDay(t *testing.T) {
 		{
 			name:            "String with just Saturday",
 			input:           "SA",
-			expectedInt:     1,
+			expectedInt:     0,
 			expectedWeekDay: WeekdaySaturday,
 			expectError:     nil,
 		},
@@ -1015,7 +1011,7 @@ func TestParseByDay(t *testing.T) {
 		{
 			name:            "String with just Sunday",
 			input:           "SU",
-			expectedInt:     1,
+			expectedInt:     0,
 			expectedWeekDay: WeekdaySunday,
 			expectError:     nil,
 		},
@@ -1098,13 +1094,13 @@ func TestParseByDay(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			interval, weekday, _, err := parseByDay(test.input)
+			ordinal, weekday, err := parseByDay(test.input)
 			if test.expectError != nil {
 				require.ErrorIs(t, err, test.expectError)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, test.expectedInt, interval)
+			assert.Equal(t, test.expectedInt, ordinal)
 			assert.Equal(t, test.expectedWeekDay, weekday)
 		})
 	}
