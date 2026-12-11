@@ -7,6 +7,7 @@ import (
 
 	"github.com/michael-gallo/simpleical/ical"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
+	"github.com/michael-gallo/simpleical/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -116,6 +117,6 @@ END:VCALENDAR
 	cal, err := ical.ReadSingle(strings.NewReader(input))
 	require.NoError(t, err)
 	require.Len(t, cal.FreeBusys[0].FreeBusy, 2)
-	assert.Equal(t, 8*time.Hour+30*time.Minute, cal.FreeBusys[0].FreeBusy[0].Duration)
+	assert.Equal(t, model.Duration{Exact: 8*time.Hour + 30*time.Minute}, cal.FreeBusys[0].FreeBusy[0].Duration)
 	assert.True(t, cal.FreeBusys[0].FreeBusy[1].End.IsUTC())
 }

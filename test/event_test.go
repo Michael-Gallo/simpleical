@@ -240,7 +240,7 @@ func TestValidEvent(t *testing.T) {
 								Trigger:     triggerStart(-15 * time.Minute),
 								Description: "Reminder: Event starting in 15 minutes",
 								Repeat:      intPtr(2),
-								Duration:    5 * time.Minute,
+								Duration:    model.Duration{Exact: 5 * time.Minute},
 							},
 							{
 								Action:      model.AlarmActionEmail,

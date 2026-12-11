@@ -194,7 +194,7 @@ func TestValidTodo(t *testing.T) {
 								Trigger:     triggerStart(-15 * time.Minute),
 								Description: "Reminder: todo due soon",
 								Repeat:      intPtr(2),
-								Duration:    5 * time.Minute,
+								Duration:    model.Duration{Exact: 5 * time.Minute},
 							},
 						},
 					},
