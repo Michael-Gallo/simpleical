@@ -108,6 +108,9 @@ type RRule struct {
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.10.
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.5.3.
 func ParseRRule(rruleString string) (*RRule, error) {
+	// Rule part names and values are case-insensitive. ToUpper does not allocate
+	// when the rule is already upper case.
+	rruleString = strings.ToUpper(rruleString)
 	rrule := &RRule{}
 	intervalSet := false
 	for part := range strings.SplitSeq(rruleString, ";") {
@@ -300,6 +303,9 @@ func validateRRule(rrule *RRule) error {
 	}
 	if rrule.Count != nil && rrule.Until != nil {
 		return errCountAndUntilBothSet
+	}
+	if rrule.Count != nil && *rrule.Count <= 0 {
+		return errInvalidCount
 	}
 	if rrule.Interval <= 0 {
 		return errInvalidInterval

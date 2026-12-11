@@ -88,6 +88,32 @@ func TestParseRRule(t *testing.T) {
 			expectError: errInvalidInterval,
 		},
 		{
+			name:        "Invalid rule: count must not be zero",
+			input:       "FREQ=DAILY;COUNT=0",
+			want:        nil,
+			expectError: errInvalidCount,
+		},
+		{
+			name:        "Invalid rule: count must not be negative",
+			input:       "FREQ=DAILY;COUNT=-5",
+			want:        nil,
+			expectError: errInvalidCount,
+		},
+		{
+			name:  "Rule parts are case-insensitive and stored uppercase",
+			input: "freq=Weekly;byday=mo,Tu;wkst=su",
+			want: &RRule{
+				Frequency: FrequencyWeekly,
+				Interval:  1,
+				ByDay: []ByDay{
+					{Weekday: WeekdayMonday, Interval: 1},
+					{Weekday: WeekdayTuesday, Interval: 1},
+				},
+				WKST: WeekdaySunday,
+			},
+			expectError: nil,
+		},
+		{
 			name:        "Invalid rule: malformed rrule string",
 			input:       "FREQ=DAILY;INVALID",
 			want:        nil,
