@@ -81,11 +81,28 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 }
 
 // unquoteParam strips surrounding DQUOTE if present (RFC 5545 paramtext / quoted-string).
+// A list keeps its quotes, which tell its separators apart from commas inside a member.
 func unquoteParam(s string) string {
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		return s[1 : len(s)-1]
+		if _, _, isList := cutUnquotedComma(s); !isList {
+			return s[1 : len(s)-1]
+		}
 	}
 	return s
+}
+
+// cutUnquotedComma slices s around its first comma outside a quoted-string.
+func cutUnquotedComma(s string) (before, after string, found bool) {
+	inQuotes := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			inQuotes = !inQuotes
+		} else if c == ',' && !inQuotes {
+			return s[:i], s[i+1:], true
+		}
+	}
+	return s, "", false
 }
 
 // parseGeo parses a GEO property value "lat;lng" into two floats with range checks.

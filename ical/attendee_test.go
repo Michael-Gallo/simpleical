@@ -63,8 +63,8 @@ func TestParseAttendee(t *testing.T) {
 				model.ParamSentBy:        "mailto:jan_doe@example.com",
 				model.ParamLanguage:      "en-us",
 				model.ParamDelegatedFrom: "mailto:bob@example.com",
-				model.ParamDelegatedTo:   "mailto:hcabot@example.com,mailto:jqpublic@example.com",
-				model.ParamMember:        "mailto:projectA@example.com,mailto:projectB@example.com",
+				model.ParamDelegatedTo:   `"mailto:hcabot@example.com","mailto:jqpublic@example.com"`,
+				model.ParamMember:        `"mailto:projectA@example.com","mailto:projectB@example.com"`,
 			},
 			expectedAttendee: &model.Attendee{
 				CommonName: "Jane Doe",

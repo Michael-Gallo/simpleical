@@ -89,19 +89,27 @@ func parseCalAddress(value string) (*url.URL, error) {
 	return parsedURI, nil
 }
 
-// parseCalAddressList parses a comma-separated list of calendar user addresses.
+// parseCalAddressList parses a comma-separated list of quoted calendar user addresses.
+// RFC 5545 requires the quotes, so a value without any is one address that
+// unquoteParam already stripped, and its commas belong to that address.
 func parseCalAddressList(propValue string) ([]*url.URL, error) {
 	addresses := make([]*url.URL, 0, strings.Count(propValue, ",")+1)
-	for part := range strings.SplitSeq(propValue, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		parsedURI, err := parseCalAddress(part)
-		if err != nil {
-			return nil, err
-		}
-		addresses = append(addresses, parsedURI)
+	part, rest, more := propValue, "", false
+	if strings.Contains(propValue, `"`) {
+		part, rest, more = cutUnquotedComma(propValue)
 	}
-	return addresses, nil
+	for {
+		part = strings.TrimSpace(unquoteParam(strings.TrimSpace(part)))
+		if part != "" {
+			parsedURI, err := parseCalAddress(part)
+			if err != nil {
+				return nil, err
+			}
+			addresses = append(addresses, parsedURI)
+		}
+		if !more {
+			return addresses, nil
+		}
+		part, rest, more = cutUnquotedComma(rest)
+	}
 }
