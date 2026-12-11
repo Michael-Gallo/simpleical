@@ -1,10 +1,6 @@
 package ical
 
 import (
-	"fmt"
-	"strconv"
-	"strings"
-
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
 )
@@ -13,15 +9,15 @@ import (
 func parseCalendarProperty(propertyName string, value string, params map[string]string, calendar *model.Calendar) error {
 	switch propertyName {
 	case model.PropVersion:
-		if !supportsVersion(value) {
-			return fmt.Errorf("%w: %s", icalerr.ErrUnsupportedVersion, value)
+		if err := checkVersion(value); err != nil {
+			return err
 		}
 		return setOnceProperty(&calendar.Version, value, propertyName, "VCALENDAR")
 	case model.PropProdID:
 		return setOnceProperty(&calendar.ProdID, value, propertyName, "VCALENDAR")
 	case model.PropCalscale:
-		if !strings.EqualFold(strings.TrimRight(value, " \t"), "GREGORIAN") {
-			return fmt.Errorf("%w: %s", icalerr.ErrUnsupportedCalscale, value)
+		if err := checkCalscale(value); err != nil {
+			return err
 		}
 		return setOnceProperty(&calendar.CalScale, value, propertyName, "VCALENDAR")
 	case model.PropMethod:
@@ -30,22 +26,6 @@ func parseCalendarProperty(propertyName string, value string, params map[string]
 		appendExtensionProperty(&calendar.XProp, &calendar.IANAProp, propertyName, value, params)
 		return nil
 	}
-}
-
-// supportsVersion reports whether VERSION is "2.0" or a "minver;maxver" range
-// that includes it (RFC 5545 3.7.4). Trailing whitespace is tolerated.
-func supportsVersion(value string) bool {
-	value = strings.TrimRight(value, " \t")
-	minver, maxver, isRange := strings.Cut(value, ";")
-	if !isRange {
-		return value == "2.0"
-	}
-	lowest, err := strconv.ParseFloat(minver, 64)
-	if err != nil {
-		return false
-	}
-	highest, err := strconv.ParseFloat(maxver, 64)
-	return err == nil && lowest <= 2 && highest >= 2
 }
 
 // validateCalendar checks required VCALENDAR properties and that at least one component was seen.
