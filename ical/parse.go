@@ -107,6 +107,12 @@ type parser struct {
 	calendarLine       int              // BEGIN line of the current calendar
 	secondCalendarLine int              // BEGIN line of the second calendar, 0 if there is none
 	begins             []componentBegin // components of the current calendar, in file order
+	// beginLines groups the lines in begins by state. Only an invalid calendar
+	// needs it, so it is nil until then.
+	beginLines map[parserState][]int
+
+	lenient  bool // collect problems instead of stopping at the first
+	problems []*ParseError
 }
 
 // ReadSingle takes an io.Reader containing iCalendar data and parses it into a Calendar.
@@ -137,7 +143,34 @@ func ReadSingle(reader io.Reader) (*model.Calendar, error) {
 // not as a *ParseError.
 func Read(reader io.Reader) ([]*model.Calendar, error) {
 	p := newParser(reader)
-	return p.read()
+	calendars, err := p.read()
+	if err != nil {
+		return nil, err
+	}
+	return calendars, nil
+}
+
+// ReadLenient is like Read, but carries on past invalid data and lists it in
+// problems.
+//
+// A property that is invalid or not allowed where it is gets left out of the
+// result. A component or calendar that is invalid as a whole, such as one missing
+// a required property or using an unknown TZID, is kept as it is. So one mistake
+// can cause two problems: leaving out an invalid DTSTAMP also leaves its event
+// without one.
+//
+// If err is not nil, ReadLenient could not read the rest of the input, and
+// calendars has those that were complete by then. Either reader failed, or BEGIN
+// and END lines do not match up, or there is content outside of a calendar. As
+// with Read, err is a *ParseError unless it came from reader.
+//
+// The number of problems is only limited by the size of the input. Use
+// io.LimitReader for input from an untrusted source.
+func ReadLenient(reader io.Reader) (calendars []*model.Calendar, problems []*ParseError, err error) {
+	p := newParser(reader)
+	p.lenient = true
+	calendars, err = p.read()
+	return calendars, p.problems, err
 }
 
 // newParser returns a parser for the stream in reader.
@@ -150,18 +183,16 @@ func newParser(reader io.Reader) parser {
 	return parser{scanner: *scanner, begins: make([]componentBegin, 0, 8)}
 }
 
-// read parses the whole stream, giving an error from the reader precedence.
+// read parses the whole stream, giving an error from the reader precedence. With
+// an error it also returns the calendars completed before it.
 func (p *parser) read() ([]*model.Calendar, error) {
 	calendars, err := p.readCalendars()
 	// When the reader fails mid-line, the scanner still yields the truncated line.
 	// The reader's error is the real cause of any parse error that line produces.
 	if readErr := p.scanner.Err(); readErr != nil {
-		return nil, fmt.Errorf("error reading iCalendar data: %w", readErr)
+		return calendars, fmt.Errorf("error reading iCalendar data: %w", readErr)
 	}
-	if err != nil {
-		return nil, err
-	}
-	return calendars, nil
+	return calendars, err
 }
 
 // readCalendars parses every VCALENDAR the scanner yields. It does not check
@@ -185,7 +216,7 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 		// for the structural match so property values stay byte-exact.
 		if !strings.EqualFold(strings.TrimRight(line, " \t"), beginVCalendarLine) {
 			if len(calendars) > 0 {
-				return nil, &ParseError{Line: p.line, Err: icalerr.ErrContentAfterEndBlock}
+				return calendars, &ParseError{Line: p.line, Err: icalerr.ErrContentAfterEndBlock}
 			}
 			return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarFormatMissingBegin}
 		}
@@ -195,7 +226,7 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 
 		calendar, err := p.parseOneCalendar(reusableParams)
 		if err != nil {
-			return nil, err
+			return calendars, err
 		}
 		calendars = append(calendars, calendar)
 	}
@@ -212,6 +243,7 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Calendar, error) {
 	p.calendarLine = p.line
 	p.begins = p.begins[:0]
+	p.beginLines = nil
 	calendar := &model.Calendar{}
 	currentState := stateCalendar
 	var cursor componentCursor
@@ -228,7 +260,10 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 
 		propertyName, params, value, err := parseIcalLineWithReusableMap(line, reusableParams)
 		if err != nil {
-			return nil, p.lineError(currentState, contentLineName(line), err)
+			if err := p.dropLine(currentState, contentLineName(line), err); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		propertyName = strings.ToUpper(propertyName)
 		switch propertyName {
@@ -267,7 +302,9 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 				continue
 			}
 			if err := parsePropertyLine(propertyName, value, params, currentState, calendar, &cursor); err != nil {
-				return nil, p.lineError(currentState, propertyName, err)
+				if err := p.dropLine(currentState, propertyName, err); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -286,6 +323,25 @@ func (p *parser) validate(calendar *model.Calendar, sawComponent bool) error {
 	return validateCalendarTZIDs(calendar, p.componentError)
 }
 
+// report handles a problem that a lenient parser can carry on after. It returns
+// the problem if the parser is not lenient.
+func (p *parser) report(problem *ParseError) error {
+	if !p.lenient {
+		return problem
+	}
+	p.problems = append(p.problems, problem)
+	return nil
+}
+
+// dropLine reports err, the reason the current line is not a usable property.
+func (p *parser) dropLine(state parserState, propertyName string, err error) error {
+	if p.scanner.Err() != nil {
+		// The line may be truncated, so it is not the input that is wrong.
+		return nil
+	}
+	return p.report(p.lineError(state, propertyName, err))
+}
+
 // lineError returns err as a ParseError on the current line, unless it already is
 // one from closingError.
 func (p *parser) lineError(state parserState, propertyName string, err error) *ParseError {
@@ -296,8 +352,8 @@ func (p *parser) lineError(state parserState, propertyName string, err error) *P
 	return &ParseError{Line: p.line, Component: state.component(), Property: propertyName, Err: err}
 }
 
-// closingError returns err, the result of validating the component now being
-// closed, as a ParseError on the line where that component begins.
+// closingError reports err, the result of validating the component now being
+// closed, on the line where that component begins.
 func (p *parser) closingError(state parserState, err error) error {
 	if err == nil {
 		return nil
@@ -309,27 +365,27 @@ func (p *parser) closingError(state parserState, err error) error {
 			break
 		}
 	}
-	return &ParseError{Line: line, Component: state.component(), Err: err}
+	return p.report(&ParseError{Line: line, Component: state.component(), Err: err})
 }
 
-// componentError returns err, the result of validating the calendar or its
-// index-th component of one kind, as a ParseError on the line where that begins.
+// componentError reports err, the result of validating the calendar or its
+// index-th component of one kind, on the line where that begins.
 func (p *parser) componentError(state parserState, index int, err error) error {
 	if err == nil {
 		return nil
 	}
 	line := p.calendarLine
-	for _, begin := range p.begins {
-		if begin.state != state {
-			continue
+	if state != stateCalendar {
+		// Every component may be invalid, so do not search begins for each of them.
+		if p.beginLines == nil {
+			p.beginLines = make(map[parserState][]int)
+			for _, begin := range p.begins {
+				p.beginLines[begin.state] = append(p.beginLines[begin.state], begin.line)
+			}
 		}
-		if index == 0 {
-			line = begin.line
-			break
-		}
-		index--
+		line = p.beginLines[state][index]
 	}
-	return &ParseError{Line: line, Component: state.component(), Err: err}
+	return p.report(&ParseError{Line: line, Component: state.component(), Err: err})
 }
 
 // contentLineName returns the property name of a content line that could not be

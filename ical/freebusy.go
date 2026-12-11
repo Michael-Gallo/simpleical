@@ -50,6 +50,7 @@ func parseFreeBusyProperty(propertyName string, value string, params map[string]
 			}
 			fbType = parsed
 		}
+		periods := freeBusy.FreeBusy // set only once every value is known to be valid
 		for part := range strings.SplitSeq(value, ",") {
 			period, err := parsePeriod(part, params, propertyName)
 			if err != nil {
@@ -59,13 +60,14 @@ func parseFreeBusyProperty(propertyName string, value string, params map[string]
 			if !period.Start.IsUTC() || (!period.End.IsZero() && !period.End.IsUTC()) {
 				return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, freeBusyLocation, propertyName, icalerr.ErrUTCValueRequired)
 			}
-			freeBusy.FreeBusy = append(freeBusy.FreeBusy, model.FreeBusyTime{
+			periods = append(periods, model.FreeBusyTime{
 				Start:    period.Start,
 				End:      period.End,
 				Duration: period.Duration,
 				FBType:   fbType,
 			})
 		}
+		freeBusy.FreeBusy = periods
 	case model.PropRequestStatus:
 		freeBusy.RequestStatus = append(freeBusy.RequestStatus, value)
 	default:

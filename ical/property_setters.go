@@ -170,11 +170,13 @@ func appendTimePropertyWithParams(field *[]model.DateTime, value string, params 
 
 // appendCommaSeparatedTimePropertyWithParams appends each comma-separated DATE/DATE-TIME value.
 func appendCommaSeparatedTimePropertyWithParams(field *[]model.DateTime, value string, params map[string]string, propertyName string, componentType string) error {
+	times := *field // set field only once every value is known to be valid
 	for part := range strings.SplitSeq(value, ",") {
-		if err := appendTimePropertyWithParams(field, part, params, propertyName, componentType); err != nil {
+		if err := appendTimePropertyWithParams(&times, part, params, propertyName, componentType); err != nil {
 			return err
 		}
 	}
+	*field = times
 	return nil
 }
 
@@ -235,6 +237,7 @@ func appendRelatedToProperty(field *[]model.RelatedToValue, value string, params
 
 // appendRDateProperty appends RDATE DATE/DATE-TIME or PERIOD values to field.
 func appendRDateProperty(field *[]model.RecurrenceDate, value string, params map[string]string, propertyName string, componentType string) error {
+	dates := *field // set field only once every value is known to be valid
 	if strings.EqualFold(params[model.ParamValue], "PERIOD") {
 		for part := range strings.SplitSeq(value, ",") {
 			period, err := parsePeriod(part, params, propertyName)
@@ -242,8 +245,9 @@ func appendRDateProperty(field *[]model.RecurrenceDate, value string, params map
 				return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, componentType, propertyName, err)
 			}
 			p := period
-			*field = append(*field, model.RecurrenceDate{Period: &p})
+			dates = append(dates, model.RecurrenceDate{Period: &p})
 		}
+		*field = dates
 		return nil
 	}
 	for part := range strings.SplitSeq(value, ",") {
@@ -252,8 +256,9 @@ func appendRDateProperty(field *[]model.RecurrenceDate, value string, params map
 			return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, componentType, propertyName, err)
 		}
 		d := dt
-		*field = append(*field, model.RecurrenceDate{DateTime: &d})
+		dates = append(dates, model.RecurrenceDate{DateTime: &d})
 	}
+	*field = dates
 	return nil
 }
 
