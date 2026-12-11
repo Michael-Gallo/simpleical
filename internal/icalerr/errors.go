@@ -18,6 +18,8 @@ var (
 	ErrUnexpectedEndBlock                = errors.New("unexpected end block: no matching begin or wrong nesting")
 	ErrUnexpectedBeginBlock              = errors.New("unexpected begin block: not inside expected parent")
 	ErrMissingCalendarVersionProperty    = errors.New("calendar must have a VERSION property")
+	ErrUnsupportedVersion                = errors.New("unsupported calendar VERSION: must be 2.0")
+	ErrUnsupportedCalscale               = errors.New("unsupported CALSCALE: must be GREGORIAN")
 	ErrMissingCalendarProdIDProperty     = errors.New("calendar must have a PRODID property")
 	ErrMissingCalendarComponent          = errors.New("calendar must contain at least one component")
 	ErrDuplicateParameter                = errors.New("duplicate property parameter")
