@@ -25,12 +25,11 @@ func TestAlarmAcceptsRFC9074Properties(t *testing.T) {
 	calendars, err := ical.Read(strings.NewReader(testAlarmRFC9074PropertiesInput))
 	require.NoError(t, err)
 
-	trigger := -15 * time.Hour
 	// The fixture's second alarm has a UID and an unrecognized ACTION, so it is ignored.
 	assert.Equal(t, []model.Alarm{
 		{
 			Action:  model.AlarmActionAudio,
-			Trigger: model.Trigger{Duration: &trigger, Related: model.TriggerRelatedStart},
+			Trigger: triggerStart(-15 * time.Hour),
 			Attach:  []model.Attachment{{Value: model.AttachValueURI, URI: &url.URL{Path: "Basso"}}},
 			XProp: []model.ExtensionProperty{
 				{Name: "X-WR-ALARMUID", Value: "00000000-0000-4000-8000-000000000001"},
