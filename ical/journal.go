@@ -46,7 +46,7 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 		journal.RecurrenceIDRange = rangeParam
 		return nil
 	case model.PropSequence:
-		return setOnceIntProperty(&journal.Sequence, value, propertyName, journalLocation)
+		return setOnceNonNegativeInt(&journal.Sequence, value, propertyName, journalLocation)
 	case model.PropStatus:
 		status, err := parseJournalStatus(value)
 		if err != nil {

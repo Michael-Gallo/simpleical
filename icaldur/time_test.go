@@ -57,6 +57,16 @@ func TestParseIcalTime(t *testing.T) {
 		},
 
 		{
+			name:        "Signed date digits",
+			input:       "2026+1+1T010101Z",
+			expectError: true,
+		},
+		{
+			name:        "Signed time digits",
+			input:       "20260101T+1-0+1Z",
+			expectError: true,
+		},
+		{
 			name:        "Invalid Format",
 			input:       "2025-09-28T18:30:00Z",
 			expectError: true,

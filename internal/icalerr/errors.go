@@ -47,6 +47,7 @@ var (
 	ErrPeriodEndNotAfterStart       = errors.New("PERIOD end must be after start")
 	ErrInvalidPriority              = errors.New("PRIORITY must be an integer from 0 to 9")
 	ErrInvalidPercentComplete       = errors.New("PERCENT-COMPLETE must be an integer from 0 to 100")
+	ErrNegativeInteger              = errors.New("property value must not be negative")
 	ErrInvalidEnumValue             = errors.New("invalid enumerated property value")
 	ErrUTCValueRequired             = errors.New("property value must be in UTC form")
 	ErrUnknownTZID                  = errors.New("TZID parameter does not reference a VTIMEZONE in this calendar")

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseIcalLine(t *testing.T) {
@@ -86,5 +87,16 @@ func TestFindUnquotedColonIndex(t *testing.T) {
 			index := findUnquotedColonIndex(testCase.line)
 			assert.Equal(t, testCase.expectedIndex, index)
 		})
+	}
+}
+
+func TestParseFloat(t *testing.T) {
+	for _, valid := range []string{"0", "37.386013", "-122.082932", "+1.5", "1000000.0000001"} {
+		_, err := parseFloat(valid)
+		require.NoError(t, err, valid)
+	}
+	for _, invalid := range []string{"", "-", "+-1", "NaN", "Inf", "0x1p4", "1e2", "1_0", ".5", "5."} {
+		_, err := parseFloat(invalid)
+		require.Error(t, err, invalid)
 	}
 }

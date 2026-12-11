@@ -21,23 +21,35 @@ func setOnceProperty[T comparable](field *T, value T, propertyName string, compo
 	return nil
 }
 
-// setOnceIntProperty sets an int field only if it hasn't been set before.
-func setOnceIntProperty(field *int, value, propertyName string, componentType string) error {
+// parseNonNegativeInt parses an INTEGER that counts something, so it cannot be negative.
+func parseNonNegativeInt(value, propertyName string, componentType string) (int, error) {
 	intValue, err := strconv.Atoi(value)
 	if err != nil {
-		return fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+		return 0, fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+	}
+	if intValue < 0 {
+		return 0, fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrNegativeInteger, componentType, propertyName)
+	}
+	return intValue, nil
+}
+
+// setOnceNonNegativeInt sets a non-negative int field only if it hasn't been set before.
+func setOnceNonNegativeInt(field *int, value, propertyName string, componentType string) error {
+	intValue, err := parseNonNegativeInt(value, propertyName, componentType)
+	if err != nil {
+		return err
 	}
 	return setOnceProperty(field, intValue, propertyName, componentType)
 }
 
-// setOnceIntPtrProperty sets a *int field, distinguishing absent from explicitly zero.
-func setOnceIntPtrProperty(field **int, value, propertyName string, componentType string) error {
+// setOnceNonNegativeIntPtr sets a non-negative *int field, distinguishing absent from explicitly zero.
+func setOnceNonNegativeIntPtr(field **int, value, propertyName string, componentType string) error {
 	if *field != nil {
 		return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, componentType)
 	}
-	intValue, err := strconv.Atoi(value)
+	intValue, err := parseNonNegativeInt(value, propertyName, componentType)
 	if err != nil {
-		return fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+		return err
 	}
 	*field = &intValue
 	return nil

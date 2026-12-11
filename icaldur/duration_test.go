@@ -40,6 +40,15 @@ func TestParseICalDuration(t *testing.T) {
 		{name: "weeks negative prefix", input: "-P3W", want: -3 * 7 * 24 * time.Hour},
 		{name: "weeks zero", input: "P0W", want: 0},
 		{name: "weeks mixed with other components", input: "P2W1D", expectError: errMixedWeeks},
+		{name: "days overflow to negative", input: "P200000D", expectError: errOverflow},
+		{name: "weeks overflow to wrong positive", input: "P31000W", expectError: errOverflow},
+		{name: "overflow across units", input: "P106751DT24H", expectError: errOverflow},
+		{name: "number overflows int64", input: "PT99999999999999999999S", expectError: errOverflow},
+		{name: "largest duration", input: "P106751DT23H47M16S", want: 106751*24*time.Hour + 23*time.Hour + 47*time.Minute + 16*time.Second},
+		{name: "hours after seconds", input: "PT5S3H", expectError: errUnitOrder},
+		{name: "hours after minutes", input: "PT5M3H", expectError: errUnitOrder},
+		{name: "minutes after seconds", input: "PT5S3M", expectError: errUnitOrder},
+		{name: "minutes skipped", input: "PT1H30S", want: time.Hour + 30*time.Second},
 		{name: "weeks missing unit", input: "PW", expectError: errMissingUnit},
 	}
 	for _, test := range tests {

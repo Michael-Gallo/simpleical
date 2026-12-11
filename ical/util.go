@@ -94,11 +94,11 @@ func parseGeo(value string) ([2]float64, error) {
 	if !found {
 		return [2]float64{}, icalerr.ErrInvalidGeoProperty
 	}
-	latitude, err := strconv.ParseFloat(latitudeString, 64)
+	latitude, err := parseFloat(latitudeString)
 	if err != nil {
 		return [2]float64{}, icalerr.ErrInvalidGeoPropertyLatitude
 	}
-	longitude, err := strconv.ParseFloat(longitudeString, 64)
+	longitude, err := parseFloat(longitudeString)
 	if err != nil {
 		return [2]float64{}, icalerr.ErrInvalidGeoPropertyLongitude
 	}
@@ -123,4 +123,28 @@ func findUnquotedColonIndex(line string) int {
 		}
 	}
 	return -1
+}
+
+// parseFloat parses an RFC 5545 FLOAT (section 3.3.7). strconv.ParseFloat alone
+// also accepts NaN, Inf, hex, exponents, and underscores.
+func parseFloat(s string) (float64, error) {
+	digits := strings.TrimLeft(s, "+-")
+	if len(s)-len(digits) > 1 {
+		return 0, strconv.ErrSyntax
+	}
+	whole, fraction, hasFraction := strings.Cut(digits, ".")
+	if !isDigits(whole) || (hasFraction && !isDigits(fraction)) {
+		return 0, strconv.ErrSyntax
+	}
+	return strconv.ParseFloat(s, 64)
+}
+
+// isDigits reports whether s is one or more ASCII digits.
+func isDigits(s string) bool {
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
