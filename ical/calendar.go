@@ -91,6 +91,9 @@ func validateCalendarTZIDs(calendar *model.Calendar, report componentErrorFunc) 
 	tzids := make(map[string]struct{}, len(calendar.TimeZones))
 	for i := range calendar.TimeZones {
 		id := calendar.TimeZones[i].TimeZoneID
+		if id == "" {
+			continue // already reported by validateTimeZone
+		}
 		if _, exists := tzids[id]; exists {
 			if err := report(stateTimezone, i, icalerr.ErrDuplicateTimezoneTZID); err != nil {
 				return err

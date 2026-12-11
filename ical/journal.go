@@ -41,6 +41,7 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 		}
 		rangeParam, err := parseRecurrenceIDRange(params)
 		if err != nil {
+			journal.RecurrenceID = model.DateTime{} // undo, so the property is dropped as a whole
 			return err
 		}
 		journal.RecurrenceIDRange = rangeParam

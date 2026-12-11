@@ -72,6 +72,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 		}
 		rangeParam, err := parseRecurrenceIDRange(params)
 		if err != nil {
+			todo.RecurrenceID = model.DateTime{} // undo, so the property is dropped as a whole
 			return err
 		}
 		todo.RecurrenceIDRange = rangeParam

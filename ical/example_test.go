@@ -3,6 +3,7 @@ package ical_test
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -156,4 +157,32 @@ func ExampleParseError_Unwrap() {
 	// Output:
 	// unsupported operation
 	// true
+}
+
+func ExampleReadLenient() {
+	// DTSTAMP is invalid on both events, so Read would reject the file.
+	file, err := os.Open("../test/test_data/lenient/invalid_holiday_feed.ical")
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	calendars, problems, err := ical.ReadLenient(io.LimitReader(file, 10<<20))
+	if err != nil {
+		panic(err)
+	}
+
+	for _, event := range calendars[0].Events {
+		fmt.Println(event.Summary.Value)
+	}
+	for _, problem := range problems {
+		fmt.Println(problem.Line, problem.Component)
+	}
+	// Output:
+	// New Year’s Day
+	// Independence Day
+	// 9 VEVENT
+	// 19 VEVENT
+	// 8 VEVENT
+	// 18 VEVENT
 }
