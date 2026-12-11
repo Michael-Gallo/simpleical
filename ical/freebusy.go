@@ -89,5 +89,5 @@ func validateFreeBusy(freeBusy *model.FreeBusy) error {
 		(!freeBusy.DTEnd.IsZero() && !freeBusy.DTEnd.IsUTC()) {
 		return icalerr.ErrUTCValueRequired
 	}
-	return nil
+	return validateStartEnd(freeBusy.DTStart, freeBusy.DTEnd)
 }

@@ -158,9 +158,5 @@ func validateTodo(todo *model.Todo) error {
 		}
 	}
 
-	if !todo.DTStart.IsZero() && !todo.Due.IsZero() && todo.DTStart.IsDate() != todo.Due.IsDate() {
-		return icalerr.ErrMismatchedDateValueTypes
-	}
-
-	return nil
+	return validateStartEnd(todo.DTStart, todo.Due)
 }

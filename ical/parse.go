@@ -320,6 +320,9 @@ func (p *parser) validate(calendar *model.Calendar, sawComponent bool) error {
 	if err := validateEvents(calendar, p.componentError); err != nil {
 		return err
 	}
+	if err := validateCalendarRecurrenceIDs(calendar, p.componentError); err != nil {
+		return err
+	}
 	return validateCalendarTZIDs(calendar, p.componentError)
 }
 
