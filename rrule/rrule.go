@@ -108,9 +108,6 @@ type RRule struct {
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.10.
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.5.3.
 func ParseRRule(rruleString string) (*RRule, error) {
-	// Rule part names and values are case-insensitive. ToUpper does not allocate
-	// when the rule is already upper case.
-	rruleString = strings.ToUpper(rruleString)
 	rrule := &RRule{}
 	intervalSet := false
 	for part := range strings.SplitSeq(rruleString, ";") {
@@ -118,9 +115,12 @@ func ParseRRule(rruleString string) (*RRule, error) {
 		if !found {
 			return nil, errInvalidRRuleString
 		}
+		// Part names and enumerated values are case-insensitive. ToUpper does not
+		// allocate when its input is already upper case.
+		tag = strings.ToUpper(tag)
 		switch tag {
 		case "FREQ":
-			if err := setOnceValue(&rrule.Frequency, Frequency(value), tag); err != nil {
+			if err := setOnceValue(&rrule.Frequency, Frequency(strings.ToUpper(value)), tag); err != nil {
 				return nil, err
 			}
 			// Validate the frequency is valid
@@ -159,7 +159,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				rrule.UntilIsDate = true
 			}
 		case "BYDAY":
-			weekdays := strings.Split(value, ",")
+			weekdays := strings.Split(strings.ToUpper(value), ",")
 			byDay := make([]ByDay, 0, len(weekdays))
 			for _, weekday := range weekdays {
 				interval, wd, ordinal, err := parseByDay(weekday)
@@ -196,10 +196,11 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "WKST":
-			if !isValidWeekday(Weekday(value)) {
+			wkst := Weekday(strings.ToUpper(value))
+			if !isValidWeekday(wkst) {
 				return nil, errInvalidWeekday
 			}
-			if err := setOnceValue(&rrule.WKST, Weekday(value), tag); err != nil {
+			if err := setOnceValue(&rrule.WKST, wkst, tag); err != nil {
 				return nil, err
 			}
 		case "BYWEEKNO":
