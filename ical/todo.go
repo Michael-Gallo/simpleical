@@ -151,9 +151,6 @@ func validateTodo(todo *model.Todo) error {
 		if !todo.Due.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDue
 		}
-		if todo.DTStart.IsDate() && todo.Duration.Exact != 0 {
-			return icalerr.ErrDateDurationMustBeDayOrWeek
-		}
 	}
 
 	if !todo.DTStart.IsZero() && !todo.Due.IsZero() && todo.DTStart.IsDate() != todo.Due.IsDate() {
