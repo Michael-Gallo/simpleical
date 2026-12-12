@@ -30,7 +30,7 @@ var (
 	testRRuleUntilDateWithUTCDTStartInput string
 	//go:embed test_data/rrule/invalid_until_floating_with_utc_dtstart.ical
 	testRRuleUntilFloatingWithUTCDTStartInput string
-	//go:embed test_data/rrule/valid_until_utc_with_floating_dtstart.ical
+	//go:embed test_data/rrule/invalid_until_utc_with_floating_dtstart.ical
 	testRRuleUntilUTCWithFloatingDTStartInput string
 	//go:embed test_data/rrule/invalid_until_date_with_floating_dtstart.ical
 	testRRuleUntilDateWithFloatingDTStartInput string
@@ -93,11 +93,6 @@ func TestRRuleUntilUTCWithTZIDDTStart(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestRRuleUntilUTCWithFloatingDTStart(t *testing.T) {
-	_, err := ical.ReadSingle(strings.NewReader(testRRuleUntilUTCWithFloatingDTStartInput))
-	require.NoError(t, err)
-}
-
 func TestRRuleRejectsUntilNotMatchingDTStart(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -106,6 +101,9 @@ func TestRRuleRejectsUntilNotMatchingDTStart(t *testing.T) {
 		{"DATE UNTIL, UTC DTSTART", testRRuleUntilDateWithUTCDTStartInput},
 		{"floating UNTIL, UTC DTSTART", testRRuleUntilFloatingWithUTCDTStartInput},
 		{"DATE UNTIL, floating DTSTART", testRRuleUntilDateWithFloatingDTStartInput},
+		// RFC 5545 erratum 4414 removed the sentence that required any DATE-TIME
+		// UNTIL to be UTC, so a floating DTSTART needs a floating UNTIL.
+		{"UTC UNTIL, floating DTSTART", testRRuleUntilUTCWithFloatingDTStartInput},
 		{"UTC UNTIL, DATE DTSTART", testRRuleUntilUTCWithDateDTStartInput},
 		{"floating UNTIL, TZID DTSTART", testRRuleUntilFloatingWithTZIDInput},
 		{"VTODO", testRRuleInvalidUntilTodoInput},
