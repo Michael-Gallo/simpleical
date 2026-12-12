@@ -79,7 +79,7 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 		}
 		tzProp.Rdate = dates
 	case model.PropTZName:
-		tzProp.TimeZoneName = append(tzProp.TimeZoneName, value)
+		return appendTextProperty(&tzProp.TimeZoneName, value, params)
 	case model.PropRRule:
 		rule, err := rrule.ParseRRule(value)
 		if err != nil {
@@ -129,6 +129,10 @@ func validateObservance(tzProp *model.TimeZoneProperty) error {
 	}
 	if tzProp.TimeZoneOffsetTo == "" {
 		return icalerr.ErrMissingObservanceOffsetTo
+	}
+	// DTSTART is local time here, but UNTIL must always be UTC.
+	if err := validateUntil(tzProp.RRule, model.DateTimeFormUTC); err != nil {
+		return err
 	}
 	return nil
 }

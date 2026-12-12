@@ -117,7 +117,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 	case model.PropComment:
 		return appendTextProperty(&todo.Comment, value, params)
 	case model.PropContact:
-		todo.Contacts = append(todo.Contacts, value)
+		return appendTextProperty(&todo.Contacts, value, params)
 	case model.PropExDate:
 		return appendCommaSeparatedTimePropertyWithParams(&todo.ExceptionDates, value, params, propertyName, todoLocation)
 	case model.PropRequestStatus:
@@ -144,6 +144,9 @@ func validateTodo(todo *model.Todo) error {
 	}
 	if todo.DTStamp.IsZero() {
 		return icalerr.ErrMissingTodoDTStampProperty
+	}
+	if err := validateUntil(todo.RRule, todo.DTStart.Form); err != nil {
+		return err
 	}
 
 	if todo.Duration != 0 {
