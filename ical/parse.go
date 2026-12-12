@@ -35,6 +35,7 @@ const (
 const beginVCalendarLine = "BEGIN:VCALENDAR"
 
 // utf8BOM is the byte order mark some producers write at the start of a file.
+// RFC 5545 section 3.1 has no place for it, so Read rejects it.
 const utf8BOM = "\ufeff"
 
 // maxPhysicalLineBytes is the maximum size of a single physical line token.
@@ -113,11 +114,11 @@ func readCalendars(scanner *bufio.Scanner, reusableParams map[string]string) ([]
 		if !ok {
 			break
 		}
-		if first {
-			line = strings.TrimPrefix(line, utf8BOM)
-			if line == "" {
-				continue
-			}
+		if first && strings.HasPrefix(line, utf8BOM) {
+			return nil, icalerr.ErrInvalidCalendarByteOrderMark
+		}
+		if line == "" {
+			return nil, icalerr.ErrInvalidCalendarEmptyLine
 		}
 		// Trailing whitespace on BEGIN/END is common in real producers; trim only
 		// for the structural match so property values stay byte-exact.
@@ -155,6 +156,10 @@ func parseOneCalendar(scanner *bufio.Scanner, pending *string, hasPending *bool,
 		line, ok := nextLogicalLine(scanner, pending, hasPending)
 		if !ok {
 			break
+		}
+
+		if line == "" {
+			return nil, icalerr.ErrInvalidCalendarEmptyLine
 		}
 
 		clear(reusableParams)
@@ -208,39 +213,25 @@ func parseOneCalendar(scanner *bufio.Scanner, pending *string, hasPending *bool,
 	return nil, icalerr.ErrInvalidCalendarFormatMissingEnd
 }
 
-// nextPhysicalLine returns the next line that is not empty.
-func nextPhysicalLine(scanner *bufio.Scanner) (string, bool) {
-	for scanner.Scan() {
-		if line := scanner.Text(); line != "" {
-			return line, true
-		}
-	}
-	return "", false
-}
-
 // nextLogicalLine returns the next RFC 5545 content line after unfolding.
-// Trailing value whitespace is preserved. Blank lines are skipped as if they were
-// absent, so a continuation that follows one still belongs to the line before it.
+// Trailing value whitespace is preserved. An empty line is returned as is, so the
+// caller can reject it.
 func nextLogicalLine(scanner *bufio.Scanner, pending *string, hasPending *bool) (string, bool) {
 	var line string
 	if *hasPending {
 		line = *pending
 		*hasPending = false
+	} else if scanner.Scan() {
+		line = scanner.Text()
 	} else {
-		var ok bool
-		if line, ok = nextPhysicalLine(scanner); !ok {
-			return "", false
-		}
+		return "", false
 	}
 
 	var b strings.Builder
 	folded := false
-	for {
-		next, ok := nextPhysicalLine(scanner)
-		if !ok {
-			break
-		}
-		if next[0] == ' ' || next[0] == '\t' {
+	for scanner.Scan() {
+		next := scanner.Text()
+		if len(next) > 0 && (next[0] == ' ' || next[0] == '\t') {
 			if !folded {
 				b.Grow(len(line) + len(next))
 				b.WriteString(line)
