@@ -1,6 +1,7 @@
 package ical
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -21,23 +22,36 @@ func setOnceProperty[T comparable](field *T, value T, propertyName string, compo
 	return nil
 }
 
-// setOnceIntProperty sets an int field only if it hasn't been set before.
-func setOnceIntProperty(field *int, value, propertyName string, componentType string) error {
-	intValue, err := strconv.Atoi(value)
+// parseInteger parses an INTEGER value (RFC 5545 section 3.3.8): an optional sign
+// followed by digits, from -2147483648 to 2147483647.
+func parseInteger(value, propertyName string, componentType string) (int, error) {
+	intValue, err := strconv.ParseInt(value, 10, 32)
+	if errors.Is(err, strconv.ErrRange) {
+		return 0, fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrIntegerOutOfRange, componentType, propertyName)
+	}
 	if err != nil {
-		return fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+		return 0, fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+	}
+	return int(intValue), nil
+}
+
+// setOnceIntProperty sets an INTEGER field only if it hasn't been set before.
+func setOnceIntProperty(field *int, value, propertyName string, componentType string) error {
+	intValue, err := parseInteger(value, propertyName, componentType)
+	if err != nil {
+		return err
 	}
 	return setOnceProperty(field, intValue, propertyName, componentType)
 }
 
-// setOnceIntPtrProperty sets a *int field, distinguishing absent from explicitly zero.
+// setOnceIntPtrProperty sets an INTEGER *int field, distinguishing absent from explicitly zero.
 func setOnceIntPtrProperty(field **int, value, propertyName string, componentType string) error {
 	if *field != nil {
 		return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, componentType)
 	}
-	intValue, err := strconv.Atoi(value)
+	intValue, err := parseInteger(value, propertyName, componentType)
 	if err != nil {
-		return fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+		return err
 	}
 	*field = &intValue
 	return nil
@@ -150,7 +164,7 @@ func setOnceUTCTimePropertyWithParams(field *model.DateTime, value string, param
 func setOncePositiveDurationProperty(field *time.Duration, value, propertyName string, componentType string) error {
 	duration, err := icaldur.ParseICalDuration(value)
 	if err != nil {
-		return fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+		return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, componentType, propertyName, err)
 	}
 	if duration <= 0 {
 		return icalerr.ErrPositiveDurationRequired
