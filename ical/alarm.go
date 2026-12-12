@@ -11,6 +11,9 @@ import (
 
 const alarmLocation = "Alarm"
 
+// propAcknowledged is the ACKNOWLEDGED property that RFC 9074 section 6 adds to VALARM.
+const propAcknowledged = "ACKNOWLEDGED"
+
 // parseAlarmProperty parses a single property line and adds it to the provided alarm.
 func parseAlarmProperty(propertyName string, value string, params map[string]string, alarm *model.Alarm) error {
 	switch propertyName {
@@ -59,6 +62,12 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 			return err
 		}
 		alarm.Attendees = append(alarm.Attendees, *attendee)
+	case model.PropUID, propAcknowledged:
+		// RFC 9074 sections 4 and 6: OPTIONAL, but MUST NOT occur more than once.
+		if hasExtensionProperty(alarm.IANAProp, propertyName) {
+			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, alarmLocation)
+		}
+		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, propertyName, value, params)
 	default:
 		if isRFCDefinedProperty(propertyName) {
 			return fmt.Errorf("%w: %s", icalerr.ErrPropertyNotAllowedInAlarm, propertyName)
@@ -71,7 +80,7 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 // isRFCDefinedProperty reports whether name is a property defined by RFC 5545.
 // Such names must not be accepted as iana-prop inside VALARM unless the alarm
 // productions list them. UID and RELATED-TO are left out because RFC 9074
-// allows them in VALARM.
+// (sections 4 and 5) allows them in VALARM; RELATED-TO may repeat.
 func isRFCDefinedProperty(name string) bool {
 	switch name {
 	case model.PropAction,
@@ -240,4 +249,14 @@ func validateAlarm(alarm *model.Alarm) error {
 	}
 
 	return nil
+}
+
+// hasExtensionProperty reports whether props already holds a property named name.
+func hasExtensionProperty(props []model.ExtensionProperty, name string) bool {
+	for _, prop := range props {
+		if prop.Name == name {
+			return true
+		}
+	}
+	return false
 }

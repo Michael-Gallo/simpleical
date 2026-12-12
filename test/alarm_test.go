@@ -19,6 +19,10 @@ var (
 	testAlarmRFC9074PropertiesInput string
 	//go:embed test_data/events/invalid_alarm_event_property.ical
 	testAlarmEventPropertyInput string
+	//go:embed test_data/events/invalid_alarm_duplicate_uid.ical
+	testAlarmDuplicateUIDInput string
+	//go:embed test_data/events/invalid_alarm_duplicate_acknowledged.ical
+	testAlarmDuplicateAcknowledgedInput string
 )
 
 func TestAlarmAcceptsRFC9074Properties(t *testing.T) {
@@ -43,6 +47,11 @@ func TestAlarmAcceptsRFC9074Properties(t *testing.T) {
 					Value:  "00000000-0000-4000-8000-000000000002",
 					Params: map[string]string{"RELTYPE": "SNOOZE"},
 				},
+				{
+					Name:   "RELATED-TO",
+					Value:  "00000000-0000-4000-8000-000000000004",
+					Params: map[string]string{"RELTYPE": "SNOOZE"},
+				},
 			},
 		},
 	}, calendars[0].Events[0].Alarms)
@@ -51,4 +60,21 @@ func TestAlarmAcceptsRFC9074Properties(t *testing.T) {
 func TestAlarmRejectsEventProperty(t *testing.T) {
 	_, err := ical.Read(strings.NewReader(testAlarmEventPropertyInput))
 	require.ErrorIs(t, err, icalerr.ErrPropertyNotAllowedInAlarm)
+}
+
+// RFC 9074 sections 4 and 6 allow at most one UID and one ACKNOWLEDGED per alarm.
+func TestAlarmRejectsDuplicateRFC9074Properties(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+	}{
+		{"UID", testAlarmDuplicateUIDInput},
+		{"ACKNOWLEDGED", testAlarmDuplicateAcknowledgedInput},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ical.Read(strings.NewReader(test.input))
+			require.ErrorIs(t, err, icalerr.ErrDuplicatePropertyInComponent)
+		})
+	}
 }
