@@ -3,7 +3,7 @@ package icaldur_test
 import (
 	"fmt"
 
-	"github.com/michael-gallo/simpleical/icaldur"
+	"github.com/michael-gallo/simpleical/internal/icaldur"
 )
 
 func ExampleParseICalDuration() {
@@ -13,34 +13,6 @@ func ExampleParseICalDuration() {
 	}
 	fmt.Println(duration.String())
 	// Output: 365h0m20s
-}
-
-func ExampleParseIcalTime() {
-	t, err := icaldur.ParseIcalTime("20250928T183000Z")
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(t.Year())
-	fmt.Println(t.Month())
-	fmt.Println(t.Day())
-	fmt.Println(t.Hour())
-	fmt.Println(t.Minute())
-	fmt.Println(t.Second())
-	// Output: 2025
-	// September
-	// 28
-	// 18
-	// 30
-	// 0
-}
-
-func ExampleParseIcalTimeOrDate() {
-	date, err := icaldur.ParseIcalTimeOrDate("20070628", "DATE")
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(date.Format("2006-01-02"))
-	// Output: 2007-06-28
 }
 
 func ExampleParseTemporal() {
@@ -62,15 +34,6 @@ func ExampleParseTemporalDateTime() {
 	}
 	fmt.Println(temporal.Form == icaldur.FormFloating)
 	// Output: true
-}
-
-func ExampleParseIcalLocalTime() {
-	t, err := icaldur.ParseIcalLocalTime("19980119T020000")
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println(t.Hour())
-	// Output: 2
 }
 
 func ExampleParseUTCOffset() {

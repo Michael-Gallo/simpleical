@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/michael-gallo/simpleical/icaldur"
+	"github.com/michael-gallo/simpleical/internal/icaldur"
 )
 
 // Frequency represents the RRULE FREQ property.
