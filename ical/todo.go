@@ -77,7 +77,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 		todo.RecurrenceIDRange = rangeParam
 		return nil
 	case model.PropSequence:
-		return setOnceNonNegativeInt(&todo.Sequence, value, propertyName, todoLocation)
+		return setOnceIntProperty(&todo.Sequence, value, propertyName, todoLocation)
 	case model.PropStatus:
 		status, err := parseTodoStatus(value)
 		if err != nil {
