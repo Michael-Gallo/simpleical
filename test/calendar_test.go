@@ -43,6 +43,14 @@ var (
 	testInvalidEndCalendarInput string
 	//go:embed test_data/calendar/empty_line_calendar.ical
 	testInvalidEmptyLineCalendarInput string
+	//go:embed test_data/calendar/invalid_calendar_blank_lines.ical
+	testCalendarBlankLinesInput string
+	//go:embed test_data/calendar/invalid_multiple_calendars_blank_lines.ical
+	testMultipleCalendarsBlankLinesInput string
+	//go:embed test_data/calendar/invalid_only_blank_lines.ical
+	testOnlyBlankLinesInput string
+	//go:embed test_data/calendar/invalid_calendar_bom.ical
+	testCalendarBOMInput string
 	//go:embed test_data/calendar/calendar_missing_version.ical
 	testCalendarMissingVersionInput string
 	//go:embed test_data/calendar/calendar_missing_prodid.ical
@@ -277,6 +285,21 @@ func TestParseCalendarError(t *testing.T) {
 			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
 		},
 		{
+			name:        "Blank lines, including inside a folded property",
+			input:       testCalendarBlankLinesInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
+			name:        "Only blank lines",
+			input:       testOnlyBlankLinesInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
+			name:        "Byte order mark",
+			input:       testCalendarBOMInput,
+			expectedErr: icalerr.ErrInvalidCalendarByteOrderMark,
+		},
+		{
 			name:        "Calendar missing VERSION property",
 			input:       testCalendarMissingVersionInput,
 			expectedErr: icalerr.ErrMissingCalendarVersionProperty,
@@ -319,6 +342,9 @@ func TestParseCalendarError(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "Byte order mark" {
+				assert.Equal(t, "\ufeff", tc.input[:3], "fixture must start with a byte order mark")
+			}
 			calendar, err := ical.ReadSingle(strings.NewReader(tc.input))
 			require.ErrorIs(t, err, tc.expectedErr)
 			assert.Nil(t, calendar)
@@ -437,6 +463,11 @@ func TestParseMultipleCalendarsError(t *testing.T) {
 			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
 		},
 		{
+			name:        "Blank lines between and after calendars",
+			input:       testMultipleCalendarsBlankLinesInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
 			name:        "Second calendar missing END:VCALENDAR",
 			input:       testMultipleCalendarsMissingEndInput,
 			expectedErr: icalerr.ErrInvalidCalendarFormatMissingEnd,
@@ -457,6 +488,28 @@ func TestReadPreservesIOError(t *testing.T) {
 	require.ErrorIs(t, err, errBoom)
 	require.NotErrorIs(t, err, icalerr.ErrNoCalendarFound)
 	assert.Nil(t, calendars)
+}
+
+// A reader that fails mid-line leaves a truncated line behind, which must not be
+// reported as a parse error in place of the reader's own error.
+func TestReadPreservesIOErrorMidLine(t *testing.T) {
+	for _, lastBytes := range []string{"BEGIN:VCAL", "DTST", "END:VEV"} {
+		t.Run(lastBytes, func(t *testing.T) {
+			before, _, found := strings.Cut(testValidCalendarInput, lastBytes)
+			require.True(t, found)
+			failing := func() io.Reader {
+				return io.MultiReader(strings.NewReader(before+lastBytes), errReader{err: errBoom})
+			}
+
+			calendars, err := ical.Read(failing())
+			require.ErrorIs(t, err, errBoom)
+			assert.Nil(t, calendars)
+
+			calendar, err := ical.ReadSingle(failing())
+			require.ErrorIs(t, err, errBoom)
+			assert.Nil(t, calendar)
+		})
+	}
 }
 
 func TestReadEmptyReaderReturnsNoCalendarFound(t *testing.T) {

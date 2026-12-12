@@ -34,6 +34,10 @@ const (
 // beginVCalendarLine is the content line that opens a VCALENDAR object.
 const beginVCalendarLine = "BEGIN:VCALENDAR"
 
+// utf8BOM is the byte order mark some producers write at the start of a file.
+// RFC 5545 section 3.1 has no place for it, so Read rejects it.
+const utf8BOM = "\ufeff"
+
 // maxPhysicalLineBytes is the maximum size of a single physical line token.
 // RFC 5545 folds at 75 octets, but unfolded logical lines may be longer.
 const maxPhysicalLineBytes = 4 * 1024 * 1024
@@ -85,21 +89,40 @@ func Read(reader io.Reader) ([]*model.Calendar, error) {
 	// unfolded line exceeds it, up to maxPhysicalLineBytes. Preallocating a large
 	// buffer per Read call dominated allocation counts for small calendars.
 	scanner.Buffer(nil, maxPhysicalLineBytes)
+
+	calendars, err := readCalendars(scanner, reusableParams)
+	// When the reader fails mid-line, the scanner still yields the truncated line.
+	// The reader's error is the real cause of any parse error that line produces.
+	if readErr := scanner.Err(); readErr != nil {
+		return nil, fmt.Errorf("error reading iCalendar data: %w", readErr)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return calendars, nil
+}
+
+// readCalendars parses every VCALENDAR the scanner yields. It does not check
+// scanner.Err, so its result only stands if the caller finds that nil.
+func readCalendars(scanner *bufio.Scanner, reusableParams map[string]string) ([]*model.Calendar, error) {
 	var pending string
 	var hasPending bool
 	var calendars []*model.Calendar
 
-	for {
+	for first := true; ; first = false {
 		line, ok := nextLogicalLine(scanner, &pending, &hasPending)
 		if !ok {
 			break
 		}
+		if first && strings.HasPrefix(line, utf8BOM) {
+			return nil, icalerr.ErrInvalidCalendarByteOrderMark
+		}
+		if line == "" {
+			return nil, icalerr.ErrInvalidCalendarEmptyLine
+		}
 		// Trailing whitespace on BEGIN/END is common in real producers; trim only
 		// for the structural match so property values stay byte-exact.
 		if !strings.EqualFold(strings.TrimRight(line, " \t"), beginVCalendarLine) {
-			if line == "" {
-				return nil, icalerr.ErrInvalidCalendarEmptyLine
-			}
 			if len(calendars) > 0 {
 				return nil, icalerr.ErrContentAfterEndBlock
 			}
@@ -113,9 +136,6 @@ func Read(reader io.Reader) ([]*model.Calendar, error) {
 		calendars = append(calendars, calendar)
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading iCalendar data: %w", err)
-	}
 	if len(calendars) == 0 {
 		return nil, icalerr.ErrNoCalendarFound
 	}
@@ -190,15 +210,12 @@ func parseOneCalendar(scanner *bufio.Scanner, pending *string, hasPending *bool,
 		}
 	}
 
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading iCalendar data: %w", err)
-	}
-
 	return nil, icalerr.ErrInvalidCalendarFormatMissingEnd
 }
 
 // nextLogicalLine returns the next RFC 5545 content line after unfolding.
-// Trailing value whitespace is preserved.
+// Trailing value whitespace is preserved. An empty line is returned as is, so the
+// caller can reject it.
 func nextLogicalLine(scanner *bufio.Scanner, pending *string, hasPending *bool) (string, bool) {
 	var line string
 	if *hasPending {
