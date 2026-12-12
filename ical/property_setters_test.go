@@ -75,7 +75,7 @@ func TestParsePeriodRejectsNonPositiveDuration(t *testing.T) {
 
 	p, err := parsePeriod("19970101T180000Z/PT1H", nil, model.PropFreeBusy)
 	require.NoError(t, err)
-	assert.Equal(t, time.Hour, p.Duration)
+	assert.Equal(t, model.Duration{Exact: time.Hour}, p.Duration)
 }
 
 func TestParsePeriodRejectsEndNotAfterStart(t *testing.T) {
