@@ -89,27 +89,25 @@ func parseCalAddress(value string) (*url.URL, error) {
 	return parsedURI, nil
 }
 
-// parseCalAddressList parses a comma-separated list of quoted calendar user addresses.
-// RFC 5545 requires the quotes, so a value without any is one address that
-// unquoteParam already stripped, and its commas belong to that address.
+// parseCalAddressList parses the value of MEMBER, DELEGATED-TO or DELEGATED-FROM.
+// RFC 5545 (3.2.11, 3.2.5, 3.2.4) allows only DQUOTE-quoted addresses separated by
+// commas, so the value must still have its quotes; splitParametersWithReusableMap keeps them.
 func parseCalAddressList(propValue string) ([]*url.URL, error) {
 	addresses := make([]*url.URL, 0, strings.Count(propValue, ",")+1)
-	part, rest, more := propValue, "", false
-	if strings.Contains(propValue, `"`) {
-		part, rest, more = cutUnquotedComma(propValue)
-	}
+	rest := propValue
 	for {
-		part = strings.TrimSpace(unquoteParam(strings.TrimSpace(part)))
-		if part != "" {
-			parsedURI, err := parseCalAddress(part)
-			if err != nil {
-				return nil, err
-			}
-			addresses = append(addresses, parsedURI)
+		part, after, more := cutUnquotedComma(rest)
+		if len(part) < 2 || part[0] != '"' || part[len(part)-1] != '"' || strings.Contains(part[1:len(part)-1], `"`) {
+			return nil, fmt.Errorf("%w: address in a list parameter must be quoted: %q", icalerr.ErrInvalidAttendee, part)
 		}
+		parsedURI, err := parseCalAddress(part[1 : len(part)-1])
+		if err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, parsedURI)
 		if !more {
 			return addresses, nil
 		}
-		part, rest, more = cutUnquotedComma(rest)
+		rest = after
 	}
 }

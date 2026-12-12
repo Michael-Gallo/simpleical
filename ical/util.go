@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
+	"github.com/michael-gallo/simpleical/model"
 )
 
 // parseIcalLineWithReusableMap parses a single property line using a reusable parameter map.
@@ -45,7 +46,11 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 		if _, exists := params[key]; exists {
 			return fmt.Errorf("%w: %s", icalerr.ErrDuplicateParameter, key)
 		}
-		params[key] = unquoteParam(rawVal)
+		if isCalAddressListParam(key) {
+			params[key] = rawVal
+		} else {
+			params[key] = unquoteParam(rawVal)
+		}
 		return nil
 	}
 
@@ -89,6 +94,16 @@ func unquoteParam(s string) string {
 		}
 	}
 	return s
+}
+
+// isCalAddressListParam reports whether key names a parameter whose value is a list of
+// quoted addresses. Those keep their quotes so parseCalAddressList can require them.
+func isCalAddressListParam(key string) bool {
+	switch key {
+	case model.ParamMember, model.ParamDelegatedTo, model.ParamDelegatedFrom:
+		return true
+	}
+	return false
 }
 
 // cutUnquotedComma slices s around its first comma outside a quoted-string.
