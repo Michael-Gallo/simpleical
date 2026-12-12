@@ -39,9 +39,9 @@ func TestParseErrorPosition(t *testing.T) {
 		err       error
 	}{
 		{
-			name:      "Property after blank and folded lines",
+			name:      "Property after folded lines",
 			input:     testParseErrorTextEscapeInput,
-			line:      11,
+			line:      10,
 			component: "VEVENT",
 			property:  "SUMMARY",
 			err:       icalerr.ErrInvalidTextEscape,

@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/michael-gallo/simpleical/ical"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
@@ -42,13 +41,15 @@ var (
 	testInvalidBeginCalendarInput string
 	//go:embed test_data/calendar/no_end_calendar.ical
 	testInvalidEndCalendarInput string
-	//go:embed test_data/calendar/valid_calendar_blank_lines.ical
+	//go:embed test_data/calendar/empty_line_calendar.ical
+	testInvalidEmptyLineCalendarInput string
+	//go:embed test_data/calendar/invalid_calendar_blank_lines.ical
 	testCalendarBlankLinesInput string
-	//go:embed test_data/calendar/valid_multiple_calendars_blank_lines.ical
+	//go:embed test_data/calendar/invalid_multiple_calendars_blank_lines.ical
 	testMultipleCalendarsBlankLinesInput string
 	//go:embed test_data/calendar/invalid_only_blank_lines.ical
 	testOnlyBlankLinesInput string
-	//go:embed test_data/calendar/valid_calendar_bom.ical
+	//go:embed test_data/calendar/invalid_calendar_bom.ical
 	testCalendarBOMInput string
 	//go:embed test_data/calendar/calendar_missing_version.ical
 	testCalendarMissingVersionInput string
@@ -249,52 +250,11 @@ func TestParseCalendarSuccess(t *testing.T) {
 				},
 			},
 		},
-		{
-			// The SUMMARY continuation after a blank line joins the line before it.
-			name:  "Blank lines",
-			input: testCalendarBlankLinesInput,
-			expectedCalendar: &model.Calendar{
-				ProdID:  "-//Event//Event Calendar//EN",
-				Version: "2.0",
-				Events: []model.Event{
-					{
-						UID:     "minimal@example.com",
-						DTStamp: utcDT(1970, 1, 1, 0, 0, 0),
-						Start:   utcDT(1970, 1, 1, 0, 0, 0),
-						Summary: text("Minimal Event"),
-						Alarms: []model.Alarm{
-							{
-								Action:  model.AlarmActionAudio,
-								Trigger: triggerStart(-15 * time.Minute),
-							},
-						},
-					},
-				},
-			},
-		},
-		{
-			name:  "Byte order mark",
-			input: testCalendarBOMInput,
-			expectedCalendar: &model.Calendar{
-				ProdID:  "-//Bom//EN",
-				Version: "2.0",
-				Events: []model.Event{
-					{
-						UID:     "bom@example.com",
-						DTStamp: utcDT(1970, 1, 1, 0, 0, 0),
-						Start:   utcDT(1970, 1, 1, 0, 0, 0),
-					},
-				},
-			},
-		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.name == "Calendar with carriage returns" {
 				assert.Contains(t, tc.input, "\r\n", "fixture must retain CRLF line endings")
-			}
-			if tc.name == "Byte order mark" {
-				assert.Equal(t, "\ufeff", tc.input[:3], "fixture must start with a byte order mark")
 			}
 			calendar, err := ical.ReadSingle(strings.NewReader(tc.input))
 			require.NoError(t, err)
@@ -320,9 +280,24 @@ func TestParseCalendarError(t *testing.T) {
 			expectedErr: icalerr.ErrInvalidCalendarFormatMissingEnd,
 		},
 		{
+			name:        "Empty line in calendar",
+			input:       testInvalidEmptyLineCalendarInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
+			name:        "Blank lines, including inside a folded property",
+			input:       testCalendarBlankLinesInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
 			name:        "Only blank lines",
 			input:       testOnlyBlankLinesInput,
-			expectedErr: icalerr.ErrNoCalendarFound,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
+			name:        "Byte order mark",
+			input:       testCalendarBOMInput,
+			expectedErr: icalerr.ErrInvalidCalendarByteOrderMark,
 		},
 		{
 			name:        "Calendar missing VERSION property",
@@ -350,6 +325,11 @@ func TestParseCalendarError(t *testing.T) {
 			expectedErr: icalerr.ErrContentAfterEndBlock,
 		},
 		{
+			name:        "Empty line before BEGIN:VCALENDAR",
+			input:       "\n" + testValidCalendarInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
 			name:        "No VEVENT block",
 			input:       testEmptyCalendarInput,
 			expectedErr: icalerr.ErrMissingCalendarComponent,
@@ -362,6 +342,9 @@ func TestParseCalendarError(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "Byte order mark" {
+				assert.Equal(t, "\ufeff", tc.input[:3], "fixture must start with a byte order mark")
+			}
 			calendar, err := ical.ReadSingle(strings.NewReader(tc.input))
 			require.ErrorIs(t, err, tc.expectedErr)
 			assert.Nil(t, calendar)
@@ -428,34 +411,6 @@ func TestParseMultipleCalendarsSuccess(t *testing.T) {
 				},
 			},
 		},
-		{
-			name:  "Blank lines between and after calendars",
-			input: testMultipleCalendarsBlankLinesInput,
-			expectedCalendars: []*model.Calendar{
-				{
-					ProdID:  "-//First//EN",
-					Version: "2.0",
-					Events: []model.Event{
-						{
-							UID:     "first@example.com",
-							DTStamp: utcDT(1970, 1, 1, 0, 0, 0),
-							Start:   utcDT(1970, 1, 1, 0, 0, 0),
-						},
-					},
-				},
-				{
-					ProdID:  "-//Second//EN",
-					Version: "2.0",
-					Events: []model.Event{
-						{
-							UID:     "second@example.com",
-							DTStamp: utcDT(1970, 1, 1, 0, 0, 0),
-							Start:   utcDT(1970, 1, 1, 0, 0, 0),
-						},
-					},
-				},
-			},
-		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -501,6 +456,16 @@ func TestParseMultipleCalendarsError(t *testing.T) {
 			name:        "Content between calendars",
 			input:       testMultipleCalendarsContentBetweenInput,
 			expectedErr: icalerr.ErrContentAfterEndBlock,
+		},
+		{
+			name:        "Empty line before BEGIN:VCALENDAR",
+			input:       "\n" + testValidCalendarInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
+		},
+		{
+			name:        "Blank lines between and after calendars",
+			input:       testMultipleCalendarsBlankLinesInput,
+			expectedErr: icalerr.ErrInvalidCalendarEmptyLine,
 		},
 		{
 			name:        "Second calendar missing END:VCALENDAR",
