@@ -102,7 +102,7 @@ func TestParseCalendarSuccess(t *testing.T) {
 				Status:       model.EventStatusConfirmed,
 				Sequence:     1,
 				Transp:       model.TranspOpaque,
-				Contacts:     []string{"Jim Dolittle, ABC Industries, +1-919-555-1234"},
+				Contacts:     texts("Jim Dolittle, ABC Industries, +1-919-555-1234"),
 				LastModified: utcDT(2021, 1, 1, 0, 0, 0),
 				Categories:   []string{"first", "second", "third"},
 				Geo:          &[2]float64{37.386013, -122.082932},
