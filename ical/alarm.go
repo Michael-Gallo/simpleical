@@ -46,7 +46,7 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 		}
 		return setOnceProperty(&alarm.Description, unescaped, propertyName, alarmLocation)
 	case model.PropRepeat:
-		return setOnceNonNegativeIntPtr(&alarm.Repeat, value, propertyName, alarmLocation)
+		return setOnceIntPtrProperty(&alarm.Repeat, value, propertyName, alarmLocation)
 	case model.PropSummary:
 		unescaped, err := unescapeText(value)
 		if err != nil {
