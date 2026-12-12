@@ -60,7 +60,7 @@ const recurrenceIDRangeThisAndFuture = "THISANDFUTURE"
 // parseRecurrenceIDRange validates the RANGE parameter on RECURRENCE-ID.
 // Only an omitted value or THISANDFUTURE is allowed (RFC 5545 §3.2.13).
 func parseRecurrenceIDRange(params map[string]string) (string, error) {
-	r := params[model.ParamRange]
+	r := strings.ToUpper(params[model.ParamRange])
 	if r == "" || r == recurrenceIDRangeThisAndFuture {
 		return r, nil
 	}
@@ -180,17 +180,33 @@ func appendCommaSeparatedTimePropertyWithParams(field *[]model.DateTime, value s
 	return nil
 }
 
-// parseTextValue unescapes TEXT and captures LANGUAGE/ALTREP parameters.
+// setOtherParam stores a parameter that has no field of its own. It allocates
+// the map on first use, since params is reused across lines and cannot be kept.
+func setOtherParam(otherParams *map[string]string, name, value string) {
+	if *otherParams == nil {
+		*otherParams = make(map[string]string)
+	}
+	(*otherParams)[name] = value
+}
+
+// parseTextValue unescapes TEXT and captures its parameters.
 func parseTextValue(value string, params map[string]string) (model.TextValue, error) {
 	unescaped, err := unescapeText(value)
 	if err != nil {
 		return model.TextValue{}, err
 	}
-	return model.TextValue{
-		Value:    unescaped,
-		Language: params[model.ParamLanguage],
-		Altrep:   params[model.ParamAltrep],
-	}, nil
+	tv := model.TextValue{Value: unescaped}
+	for name, param := range params {
+		switch name {
+		case model.ParamLanguage:
+			tv.Language = param
+		case model.ParamAltrep:
+			tv.Altrep = param
+		default:
+			setOtherParam(&tv.OtherParams, name, param)
+		}
+	}
+	return tv, nil
 }
 
 // setOnceTextProperty parses TEXT and sets field only if it has not been set.
@@ -199,7 +215,12 @@ func setOnceTextProperty(field *model.TextValue, value string, params map[string
 	if err != nil {
 		return err
 	}
-	return setOnceProperty(field, tv, propertyName, componentType)
+	// TextValue is not comparable, so setOnceProperty cannot be used.
+	if field.Value != "" || field.Language != "" || field.Altrep != "" || field.OtherParams != nil {
+		return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, componentType)
+	}
+	*field = tv
+	return nil
 }
 
 // appendTextProperty parses TEXT and appends it to a multi-valued property.
@@ -222,16 +243,21 @@ func appendTextListProperty(field *[]string, value string) error {
 	return nil
 }
 
-// appendRelatedToProperty parses RELATED-TO and appends value plus RELTYPE.
+// appendRelatedToProperty parses RELATED-TO and appends the value and its parameters.
 func appendRelatedToProperty(field *[]model.RelatedToValue, value string, params map[string]string) error {
 	unescaped, err := unescapeText(value)
 	if err != nil {
 		return err
 	}
-	*field = append(*field, model.RelatedToValue{
-		Value:   unescaped,
-		RelType: params[model.ParamRelType],
-	})
+	related := model.RelatedToValue{Value: unescaped}
+	for name, param := range params {
+		if name == model.ParamRelType {
+			related.RelType = param
+		} else {
+			setOtherParam(&related.OtherParams, name, param)
+		}
+	}
+	*field = append(*field, related)
 	return nil
 }
 

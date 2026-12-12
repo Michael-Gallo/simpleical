@@ -1,6 +1,8 @@
 # Simple-ical
 
-A very much not ready ICAL parser for Golang intended to follow the official [ICAL 2.0 spec](https://datatracker.ietf.org/doc/html/rfc5545) as closely as is reasonable.
+A fast iCalendar parser for Go that follows the iCalendar 2.0 spec, [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545), as closely as is reasonable.
+
+Until 1.0, minor releases may contain breaking API changes.
 
 It returns typed RFC 5545 objects (`Calendar`, `Event`, `Todo`, `DateTime`, `rrule.RRule`, and so on), not a bag of property names and raw strings, and not a list of expanded event instances. Recurrence rules are parsed and stored; expanding them is left to the caller.
 

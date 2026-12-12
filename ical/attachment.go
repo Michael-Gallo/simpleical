@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -22,7 +23,7 @@ func parseAttachment(value string, params map[string]string) (*model.Attachment,
 	// Extract VALUE parameter (defaults to "URI" if not specified).
 	// Validate against the closed set allowed for ATTACH (URI | BINARY).
 	if val, ok := params[model.ParamValue]; ok {
-		switch v := model.AttachValue(val); v {
+		switch v := model.AttachValue(strings.ToUpper(val)); v {
 		case model.AttachValueURI, model.AttachValueBinary:
 			attachment.Value = v
 		default:
@@ -34,7 +35,7 @@ func parseAttachment(value string, params map[string]string) (*model.Attachment,
 
 	// Extract ENCODING parameter if present
 	if enc, ok := params[model.ParamEncoding]; ok {
-		attachment.Encoding = enc
+		attachment.Encoding = strings.ToUpper(enc)
 	}
 
 	// Check if this is a binary attachment
