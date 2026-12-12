@@ -2,13 +2,15 @@ package ical
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 )
 
-// checkVersion rejects a VERSION that does not include 2.0.
+// supportedVersion is the only IANA-registered iCalendar version identifier.
+const supportedVersion = "2.0"
+
+// checkVersion rejects a VERSION other than "2.0" or "2.0;2.0".
 func checkVersion(value string) error {
 	if !supportsVersion(value) {
 		return fmt.Errorf("%w: %s", icalerr.ErrUnsupportedVersion, value)
@@ -17,26 +19,22 @@ func checkVersion(value string) error {
 }
 
 // checkCalscale rejects any CALSCALE but GREGORIAN, the only one RFC 5545 defines.
-// Trailing whitespace is tolerated.
+// The value is case-insensitive (RFC 5545 3.1), but nothing else is tolerated.
 func checkCalscale(value string) error {
-	if !strings.EqualFold(strings.TrimRight(value, " \t"), "GREGORIAN") {
+	if !strings.EqualFold(value, "GREGORIAN") {
 		return fmt.Errorf("%w: %s", icalerr.ErrUnsupportedCalscale, value)
 	}
 	return nil
 }
 
-// supportsVersion reports whether VERSION is "2.0" or a "minver;maxver" range
-// that includes it (RFC 5545 3.7.4). Trailing whitespace is tolerated.
+// supportsVersion reports whether VERSION is a valid vervalue (RFC 5545 3.7.4):
+// "2.0" / maxver / (minver ";" maxver), where minver and maxver must be
+// IANA-registered version identifiers. "2.0" is the only one registered, so
+// that leaves "2.0" and "2.0;2.0".
 func supportsVersion(value string) bool {
-	value = strings.TrimRight(value, " \t")
 	minver, maxver, isRange := strings.Cut(value, ";")
 	if !isRange {
-		return value == "2.0"
+		return value == supportedVersion
 	}
-	lowest, err := strconv.ParseFloat(minver, 64)
-	if err != nil {
-		return false
-	}
-	highest, err := strconv.ParseFloat(maxver, 64)
-	return err == nil && lowest <= 2 && highest >= 2
+	return minver == supportedVersion && maxver == supportedVersion
 }

@@ -25,8 +25,14 @@ var (
 	testVersionRangeBelowInput string
 	//go:embed test_data/calendar/invalid_version_range_above.ical
 	testVersionRangeAboveInput string
+	//go:embed test_data/calendar/invalid_version_range_including_2.ical
+	testVersionRangeIncluding2Input string
+	//go:embed test_data/calendar/invalid_version_trailing_whitespace.ical
+	testVersionTrailingWhitespaceInput string
 	//go:embed test_data/calendar/invalid_calscale.ical
 	testCalscaleInvalidInput string
+	//go:embed test_data/calendar/invalid_calscale_trailing_whitespace.ical
+	testCalscaleTrailingWhitespaceInput string
 	//go:embed test_data/calendar/invalid_property_name_empty.ical
 	testPropertyNameEmptyInput string
 	//go:embed test_data/calendar/invalid_property_name_with_spaces.ical
@@ -44,7 +50,7 @@ var (
 func TestValidCalendarEnvelope(t *testing.T) {
 	calendar, err := ical.ReadSingle(strings.NewReader(testVersionRangeInput))
 	require.NoError(t, err)
-	assert.Equal(t, "1.0;2.0", calendar.Version)
+	assert.Equal(t, "2.0;2.0", calendar.Version)
 
 	calendar, err = ical.ReadSingle(strings.NewReader(testCalscaleLowercaseInput))
 	require.NoError(t, err)
@@ -61,7 +67,11 @@ func TestInvalidCalendarEnvelope(t *testing.T) {
 		{"malformed VERSION", testVersionMalformedInput, icalerr.ErrUnsupportedVersion},
 		{"VERSION range below 2.0", testVersionRangeBelowInput, icalerr.ErrUnsupportedVersion},
 		{"VERSION range above 2.0", testVersionRangeAboveInput, icalerr.ErrUnsupportedVersion},
+		// 2.0 is the only registered iCalendar version, so a range may not name any other.
+		{"VERSION range from 1.0 to 2.0", testVersionRangeIncluding2Input, icalerr.ErrUnsupportedVersion},
+		{"VERSION with trailing whitespace", testVersionTrailingWhitespaceInput, icalerr.ErrUnsupportedVersion},
 		{"unknown CALSCALE", testCalscaleInvalidInput, icalerr.ErrUnsupportedCalscale},
+		{"CALSCALE with trailing whitespace", testCalscaleTrailingWhitespaceInput, icalerr.ErrUnsupportedCalscale},
 		{"empty property name", testPropertyNameEmptyInput, icalerr.ErrInvalidPropertyLine},
 		{"property name with spaces", testPropertyNameWithSpacesInput, icalerr.ErrInvalidPropertyLine},
 		{"parameter without a value", testParameterWithoutValueInput, icalerr.ErrInvalidPropertyLine},
