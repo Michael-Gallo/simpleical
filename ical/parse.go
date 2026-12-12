@@ -63,7 +63,8 @@ func (s parserState) component() string {
 const beginVCalendarLine = "BEGIN:VCALENDAR"
 
 // utf8BOM is the byte order mark some producers write at the start of a file.
-// RFC 5545 section 3.1 has no place for it, so Read rejects it.
+// RFC 5545 section 3.1 has no place for it, so Read rejects it and ReadLenient
+// reports and skips it.
 const utf8BOM = "\ufeff"
 
 // maxPhysicalLineBytes is the maximum size of a single physical line token.
@@ -160,6 +161,10 @@ func Read(reader io.Reader) ([]*model.Calendar, error) {
 // can cause two problems: leaving out an invalid DTSTAMP also leaves its event
 // without one.
 //
+// Empty lines and a byte order mark at the start of the input, which RFC 5545
+// does not allow, are skipped and reported too. An empty line is treated as if it
+// were not there, so a folded line after it still continues the line before it.
+//
 // If err is not nil, ReadLenient could not read the rest of the input, and
 // calendars has those that were complete by then. Either reader failed, or BEGIN
 // and END lines do not match up, or there is content outside of a calendar. As
@@ -208,7 +213,12 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 			break
 		}
 		if first && strings.HasPrefix(line, utf8BOM) {
-			return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarByteOrderMark}
+			if err := p.report(&ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarByteOrderMark}); err != nil {
+				return nil, err
+			}
+			if line = strings.TrimPrefix(line, utf8BOM); line == "" {
+				continue
+			}
 		}
 		if line == "" {
 			return calendars, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarEmptyLine}
@@ -403,18 +413,25 @@ func contentLineName(line string) string {
 	return strings.ToUpper(line[:end])
 }
 
-// nextPhysicalLine returns the next line of input.
+// nextPhysicalLine returns the next line of input. A lenient parser skips empty
+// lines, reporting each one; otherwise they are returned for the caller to reject.
 func (p *parser) nextPhysicalLine() (string, bool) {
-	if !p.scanner.Scan() {
-		return "", false
+	for p.scanner.Scan() {
+		p.physicalLines++
+		line := p.scanner.Text()
+		if line != "" || !p.lenient {
+			return line, true
+		}
+		// RFC 5545 section 3.1 has no empty content lines. Treating one as absent
+		// keeps a folded continuation after it with the line it continues.
+		p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
 	}
-	p.physicalLines++
-	return p.scanner.Text(), true
+	return "", false
 }
 
 // nextLogicalLine returns the next RFC 5545 content line after unfolding.
-// Trailing value whitespace is preserved. An empty line is returned on its own
-// so the caller can reject it.
+// Trailing value whitespace is preserved. An empty line, which only a strict
+// parser sees, is returned on its own so the caller can reject it.
 func (p *parser) nextLogicalLine() (string, bool) {
 	var line string
 	if p.hasPending {

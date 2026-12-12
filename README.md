@@ -57,7 +57,7 @@ Both functions reject the whole input if any of it is invalid. Many published fe
 calendars, problems, err := ical.ReadLenient(io.LimitReader(file, 10<<20))
 ```
 
-It leaves out properties it cannot parse, keeps components that break a rule (such as a missing `UID`), and lists both in `problems`. If `err` is not nil, for example because an `END` line is missing, `calendars` has those completed before it. `problems` can grow with the input, so limit the size of input you do not trust.
+It leaves out properties it cannot parse, keeps components that break a rule (such as a missing `UID`), skips empty lines and a leading byte order mark, and lists all of these in `problems`. If `err` is not nil, for example because an `END` line is missing, `calendars` has those completed before it. `problems` can grow with the input, so limit the size of input you do not trust.
 
 ## Performance
 
