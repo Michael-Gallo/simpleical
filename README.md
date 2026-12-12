@@ -38,11 +38,28 @@ defer file.Close()
 calendars, err := ical.Read(file)
 ```
 
-If you expect exactly one `VCALENDAR`, use `ical.ReadSingle`, which returns a single `*model.Calendar` and fails with `ErrContentAfterEndBlock` if anything (including a second calendar) follows `END:VCALENDAR`:
+If you expect exactly one `VCALENDAR`, use `ical.ReadSingle`, which returns a single `*model.Calendar` and fails if anything (including a second calendar) follows `END:VCALENDAR`:
 
 ```go
 calendar, err := ical.ReadSingle(strings.NewReader(icalData))
 ```
+
+Invalid input returns an `*ical.ParseError`, which says where the problem is:
+
+```go
+var parseErr *ical.ParseError
+if errors.As(err, &parseErr) {
+	fmt.Println(parseErr) // line 12: VEVENT SUMMARY: invalid TEXT escape sequence
+}
+```
+
+Both functions reject the whole input if any of it is invalid. Many published feeds are, so use `ical.ReadLenient` to read as much as possible:
+
+```go
+calendars, problems, err := ical.ReadLenient(io.LimitReader(file, 10<<20))
+```
+
+It leaves out properties it cannot parse, keeps components that break a rule (such as a missing `UID`), skips empty lines and a leading byte order mark, and lists all of these in `problems`. If `err` is not nil, for example because an `END` line is missing, `calendars` has those completed before it. `problems` can grow with the input, so limit the size of input you do not trust.
 
 ## Performance
 

@@ -60,6 +60,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 		}
 		rangeParam, err := parseRecurrenceIDRange(params)
 		if err != nil {
+			event.RecurrenceID = model.DateTime{} // undo, so the property is dropped as a whole
 			return err
 		}
 		event.RecurrenceIDRange = rangeParam

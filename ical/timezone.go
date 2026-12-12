@@ -69,13 +69,15 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 	case model.PropComment:
 		return appendTextProperty(&tzProp.Comment, value, params)
 	case model.PropRDate:
+		dates := tzProp.Rdate // set only once every value is known to be valid
 		for part := range strings.SplitSeq(value, ",") {
 			parsedTime, err := parseTimezoneLocalTime(part, propertyName)
 			if err != nil {
 				return err
 			}
-			tzProp.Rdate = append(tzProp.Rdate, parsedTime)
+			dates = append(dates, parsedTime)
 		}
+		tzProp.Rdate = dates
 	case model.PropTZName:
 		return appendTextProperty(&tzProp.TimeZoneName, value, params)
 	case model.PropRRule:
