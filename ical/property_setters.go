@@ -60,7 +60,7 @@ const recurrenceIDRangeThisAndFuture = "THISANDFUTURE"
 // parseRecurrenceIDRange validates the RANGE parameter on RECURRENCE-ID.
 // Only an omitted value or THISANDFUTURE is allowed (RFC 5545 §3.2.13).
 func parseRecurrenceIDRange(params map[string]string) (string, error) {
-	r := params[model.ParamRange]
+	r := strings.ToUpper(params[model.ParamRange])
 	if r == "" || r == recurrenceIDRangeThisAndFuture {
 		return r, nil
 	}
