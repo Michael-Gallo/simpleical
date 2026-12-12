@@ -80,7 +80,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 		}
 		return setOnceProperty(&event.Transp, transp, propertyName, eventLocation)
 	case model.PropSequence:
-		return setOnceNonNegativeInt(&event.Sequence, value, propertyName, eventLocation)
+		return setOnceIntProperty(&event.Sequence, value, propertyName, eventLocation)
 	case model.PropOrganizer:
 		organizer, err := parseOrganizer(value, params)
 		if err != nil {
@@ -188,9 +188,6 @@ func validateEvent(event *model.Event, method string) error {
 	}
 	if !event.Start.IsZero() && !event.End.IsZero() && event.Start.IsDate() != event.End.IsDate() {
 		return icalerr.ErrMismatchedDateValueTypes
-	}
-	if event.Start.IsDate() && event.Duration.Exact != 0 {
-		return icalerr.ErrDateDurationMustBeDayOrWeek
 	}
 	return nil
 }

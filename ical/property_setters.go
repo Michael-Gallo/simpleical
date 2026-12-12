@@ -1,6 +1,7 @@
 package ical
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -20,33 +21,34 @@ func setOnceProperty[T comparable](field *T, value T, propertyName string, compo
 	return nil
 }
 
-// parseNonNegativeInt parses an INTEGER that counts something, so it cannot be negative.
-func parseNonNegativeInt(value, propertyName string, componentType string) (int, error) {
-	intValue, err := strconv.Atoi(value)
+// parseInteger parses an INTEGER value (RFC 5545 section 3.3.8): an optional sign
+// followed by digits, from -2147483648 to 2147483647.
+func parseInteger(value, propertyName string, componentType string) (int, error) {
+	intValue, err := strconv.ParseInt(value, 10, 32)
+	if errors.Is(err, strconv.ErrRange) {
+		return 0, fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrIntegerOutOfRange, componentType, propertyName)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
 	}
-	if intValue < 0 {
-		return 0, fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrNegativeInteger, componentType, propertyName)
-	}
-	return intValue, nil
+	return int(intValue), nil
 }
 
-// setOnceNonNegativeInt sets a non-negative int field only if it hasn't been set before.
-func setOnceNonNegativeInt(field *int, value, propertyName string, componentType string) error {
-	intValue, err := parseNonNegativeInt(value, propertyName, componentType)
+// setOnceIntProperty sets an INTEGER field only if it hasn't been set before.
+func setOnceIntProperty(field *int, value, propertyName string, componentType string) error {
+	intValue, err := parseInteger(value, propertyName, componentType)
 	if err != nil {
 		return err
 	}
 	return setOnceProperty(field, intValue, propertyName, componentType)
 }
 
-// setOnceNonNegativeIntPtr sets a non-negative *int field, distinguishing absent from explicitly zero.
-func setOnceNonNegativeIntPtr(field **int, value, propertyName string, componentType string) error {
+// setOnceIntPtrProperty sets an INTEGER *int field, distinguishing absent from explicitly zero.
+func setOnceIntPtrProperty(field **int, value, propertyName string, componentType string) error {
 	if *field != nil {
 		return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, componentType)
 	}
-	intValue, err := parseNonNegativeInt(value, propertyName, componentType)
+	intValue, err := parseInteger(value, propertyName, componentType)
 	if err != nil {
 		return err
 	}
@@ -172,7 +174,7 @@ func isPositiveDuration(d model.Duration) bool {
 func setOncePositiveDurationProperty(field *model.Duration, value, propertyName string, componentType string) error {
 	duration, err := parseDuration(value)
 	if err != nil {
-		return fmt.Errorf("%w: %s property %s in iCal", icalerr.ErrParseErrorInComponent, componentType, propertyName)
+		return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, componentType, propertyName, err)
 	}
 	if !isPositiveDuration(duration) {
 		return icalerr.ErrPositiveDurationRequired

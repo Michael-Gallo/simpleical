@@ -76,7 +76,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 		todo.RecurrenceIDRange = rangeParam
 		return nil
 	case model.PropSequence:
-		return setOnceNonNegativeInt(&todo.Sequence, value, propertyName, todoLocation)
+		return setOnceIntProperty(&todo.Sequence, value, propertyName, todoLocation)
 	case model.PropStatus:
 		status, err := parseTodoStatus(value)
 		if err != nil {
@@ -150,9 +150,6 @@ func validateTodo(todo *model.Todo) error {
 		}
 		if !todo.Due.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDue
-		}
-		if todo.DTStart.IsDate() && todo.Duration.Exact != 0 {
-			return icalerr.ErrDateDurationMustBeDayOrWeek
 		}
 	}
 

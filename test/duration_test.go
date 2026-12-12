@@ -20,6 +20,12 @@ var (
 	testEventDateStartExactDurationInput string
 	//go:embed test_data/todos/invalid_date_start_exact_duration.ical
 	testTodoDateStartExactDurationInput string
+	//go:embed test_data/events/invalid_date_start_zero_time_duration.ical
+	testEventDateStartZeroTimeDurationInput string
+	//go:embed test_data/events/invalid_date_start_zero_time_duration_first.ical
+	testEventDateStartZeroTimeDurationFirstInput string
+	//go:embed test_data/todos/invalid_date_start_zero_time_duration.ical
+	testTodoDateStartZeroTimeDurationInput string
 )
 
 func TestDurationsKeepDaysSeparate(t *testing.T) {
@@ -37,9 +43,16 @@ func TestDurationsKeepDaysSeparate(t *testing.T) {
 	assert.Equal(t, day, cal.FreeBusys[0].FreeBusy[0].Duration)
 }
 
-// PT24H is not a dur-day, so RFC 5545 does not allow it with a DATE DTSTART.
+// With a DATE DTSTART, RFC 5545 (3.6.1, 3.8.2.5) only allows a dur-day or dur-week.
+// Any time part is outside those forms, even a zero one, and wherever DURATION appears.
 func TestExactDurationRejectedOnDateStart(t *testing.T) {
-	for _, input := range []string{testEventDateStartExactDurationInput, testTodoDateStartExactDurationInput} {
+	for _, input := range []string{
+		testEventDateStartExactDurationInput,
+		testTodoDateStartExactDurationInput,
+		testEventDateStartZeroTimeDurationInput,
+		testEventDateStartZeroTimeDurationFirstInput,
+		testTodoDateStartZeroTimeDurationInput,
+	} {
 		_, err := ical.ReadSingle(strings.NewReader(input))
 		require.ErrorIs(t, err, icalerr.ErrDateDurationMustBeDayOrWeek)
 	}
