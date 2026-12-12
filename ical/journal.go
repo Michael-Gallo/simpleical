@@ -83,7 +83,7 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 	case model.PropComment:
 		return appendTextProperty(&journal.Comment, value, params)
 	case model.PropContact:
-		journal.Contacts = append(journal.Contacts, value)
+		return appendTextProperty(&journal.Contacts, value, params)
 	case model.PropDescription:
 		return appendTextProperty(&journal.Description, value, params)
 	case model.PropExDate:

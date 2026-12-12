@@ -70,7 +70,7 @@ type Alarm struct {
 	// OPTIONAL, MUST NOT occur more than once (for DISPLAY and EMAIL actions)
 	// Provides a more complete description of the alarm than that provided by the SUMMARY property.
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.1.5
-	Description string
+	Description TextValue
 
 	// OPTIONAL, MUST NOT occur more than once.
 	// Defines the number of times the alarm should be repeated, including zero.
@@ -81,7 +81,7 @@ type Alarm struct {
 	// OPTIONAL, MUST NOT occur more than once (for EMAIL action)
 	// Defines a short summary or subject for the alarm.
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.1.12
-	Summary string
+	Summary TextValue
 
 	// OPTIONAL, MAY occur more than once (for EMAIL action, at least one required)
 	// Specifies the participants that are invited to the alarm.
