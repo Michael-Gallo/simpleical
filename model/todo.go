@@ -158,7 +158,7 @@ type Todo struct {
 	// OPTIONAL, MAY occur more than once
 	// Specifies the contact information for the activity.
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.4.2
-	Contacts []string
+	Contacts []TextValue
 
 	// OPTIONAL, MAY occur more than once
 	// Specifies the list of date/time exceptions for a recurring calendar component.

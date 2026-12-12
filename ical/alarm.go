@@ -39,19 +39,11 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 	case model.PropDuration:
 		return setOncePositiveDurationProperty(&alarm.Duration, value, propertyName, alarmLocation)
 	case model.PropDescription:
-		unescaped, err := unescapeText(value)
-		if err != nil {
-			return err
-		}
-		return setOnceProperty(&alarm.Description, unescaped, propertyName, alarmLocation)
+		return setOnceTextProperty(&alarm.Description, value, params, propertyName, alarmLocation)
 	case model.PropRepeat:
 		return setOnceIntPtrProperty(&alarm.Repeat, value, propertyName, alarmLocation)
 	case model.PropSummary:
-		unescaped, err := unescapeText(value)
-		if err != nil {
-			return err
-		}
-		return setOnceProperty(&alarm.Summary, unescaped, propertyName, alarmLocation)
+		return setOnceTextProperty(&alarm.Summary, value, params, propertyName, alarmLocation)
 	case model.PropAttendee:
 		attendee, err := parseAttendee(value, params)
 		if err != nil {
@@ -202,7 +194,7 @@ func validateAlarm(alarm *model.Alarm) error {
 
 	switch alarm.Action {
 	case model.AlarmActionDisplay:
-		if alarm.Description == "" {
+		if alarm.Description.Value == "" {
 			return icalerr.ErrMissingAlarmDescriptionForDisplay
 		}
 		if len(alarm.Attach) > 0 {
@@ -211,14 +203,14 @@ func validateAlarm(alarm *model.Alarm) error {
 		if len(alarm.Attendees) > 0 {
 			return fmt.Errorf("%w: ATTENDEE", icalerr.ErrAlarmPropertyNotAllowed)
 		}
-		if alarm.Summary != "" {
+		if alarm.Summary.Value != "" {
 			return fmt.Errorf("%w: SUMMARY", icalerr.ErrAlarmPropertyNotAllowed)
 		}
 	case model.AlarmActionEmail:
-		if alarm.Description == "" {
+		if alarm.Description.Value == "" {
 			return icalerr.ErrMissingAlarmDescriptionForEmail
 		}
-		if alarm.Summary == "" {
+		if alarm.Summary.Value == "" {
 			return icalerr.ErrMissingAlarmSummaryForEmail
 		}
 		if len(alarm.Attendees) == 0 {
@@ -228,10 +220,10 @@ func validateAlarm(alarm *model.Alarm) error {
 		if len(alarm.Attach) > 1 {
 			return icalerr.ErrAlarmAttachTooManyForAudio
 		}
-		if alarm.Description != "" {
+		if alarm.Description.Value != "" {
 			return fmt.Errorf("%w: DESCRIPTION", icalerr.ErrAlarmPropertyNotAllowed)
 		}
-		if alarm.Summary != "" {
+		if alarm.Summary.Value != "" {
 			return fmt.Errorf("%w: SUMMARY", icalerr.ErrAlarmPropertyNotAllowed)
 		}
 		if len(alarm.Attendees) > 0 {

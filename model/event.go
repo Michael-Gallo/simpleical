@@ -151,7 +151,7 @@ type Event struct {
 	// Contact is used to represent contact information.
 	// Can be specified in Events, Todos, Journals, and FreeBusy Components.
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.4.2.
-	Contacts []string
+	Contacts []TextValue
 
 	// Exception Date-Times, property name EXDATE.
 	// This is optional and repeatable.

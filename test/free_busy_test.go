@@ -48,7 +48,7 @@ func TestValidFreeBusy(t *testing.T) {
 					{
 						UID:     "freebusy123@example.com",
 						DTStamp: utcDT(2024, 1, 1, 0, 0, 0),
-						Contact: "John Doe, Scheduling Assistant, +1-555-0123",
+						Contact: text("John Doe, Scheduling Assistant, +1-555-0123"),
 						DTStart: utcDT(2024, 1, 1, 0, 0, 0),
 						DTEnd:   utcDT(2024, 1, 31, 23, 59, 59),
 						Organizer: &model.Organizer{
