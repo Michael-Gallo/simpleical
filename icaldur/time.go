@@ -36,20 +36,33 @@ type Temporal struct {
 
 const valueTypeDate = "DATE"
 
+// atoiDigits parses s as an unsigned decimal integer. Unlike strconv.Atoi it
+// rejects a leading sign, which DATE and TIME values do not allow.
+func atoiDigits(s string) (int, error) {
+	n := 0
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, ErrInvalidTimeFormat
+		}
+		n = n*10 + int(s[i]-'0')
+	}
+	return n, nil
+}
+
 // parseDateParts parses YYYYMMDD from the first 8 characters of value.
 func parseDateParts(value string) (year, month, day int, err error) {
-	year, err = strconv.Atoi(value[0:4])
+	year, err = atoiDigits(value[0:4])
 	if err != nil {
 		return 0, 0, 0, ErrInvalidTimeFormat
 	}
-	month, err = strconv.Atoi(value[4:6])
+	month, err = atoiDigits(value[4:6])
 	if err != nil {
 		return 0, 0, 0, ErrInvalidTimeFormat
 	}
 	if month < 1 || month > 12 {
 		return 0, 0, 0, ErrInvalidTimeValue
 	}
-	day, err = strconv.Atoi(value[6:8])
+	day, err = atoiDigits(value[6:8])
 	if err != nil {
 		return 0, 0, 0, ErrInvalidTimeFormat
 	}
@@ -108,26 +121,26 @@ func ParseTemporalDateTime(value string) (Temporal, error) {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
 
-	hour, err := strconv.Atoi(value[9:11])
+	hour, err := atoiDigits(value[9:11])
 	if err != nil {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
-	if hour < 0 || hour > 23 {
+	if hour > 23 {
 		return Temporal{}, ErrInvalidTimeValue
 	}
-	minute, err := strconv.Atoi(value[11:13])
+	minute, err := atoiDigits(value[11:13])
 	if err != nil {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
-	if minute < 0 || minute > 59 {
+	if minute > 59 {
 		return Temporal{}, ErrInvalidTimeValue
 	}
-	second, err := strconv.Atoi(value[13:15])
+	second, err := atoiDigits(value[13:15])
 	if err != nil {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
 	// RFC 5545 allows second 60 for a positive leap second; map to 59.
-	if second < 0 || second > 60 {
+	if second > 60 {
 		return Temporal{}, ErrInvalidTimeValue
 	}
 	if second == 60 {

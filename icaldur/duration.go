@@ -6,6 +6,7 @@ package icaldur
 
 import (
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -19,19 +20,23 @@ var (
 	errMixedWeeks       = errors.New("weeks form (PnW) cannot be mixed with other components")
 	errTimeWithoutT     = errors.New("time components require a preceding 'T'")
 	errDuplicateUnit    = errors.New("duplicate time unit")
+	errUnitOrder        = errors.New("time units must appear in the order H, M, S")
+	errOverflow         = errors.New("duration too large to represent")
 	errDuplicateT       = errors.New("duplicate 'T' marker")
 	errNoComponents     = errors.New("duration must have at least one component")
 	errTWithoutTimePart = errors.New("'T' marker must be followed by time components")
+	errMinutesSkipped   = errors.New("minutes are required between hours and seconds")
 )
 
 // ParseICalDuration parses an iCalendar (RFC 5545 section 3.3.6) duration string into a time.Duration.
 // An optional leading '+' or '-' sign indicates a positive or negative duration.
 // Accepted forms are a weeks-only `PnW` (must be the only component) or `P[nD][T[nH][nM][nS]]`
 // with date units D (days) and time units H (hours), M (minutes), and S (seconds) after a `T` marker.
-// Invalid inputs are rejected, including mixed weeks with other components, duplicate units,
-// multiple `T` markers, and time components without a preceding `T`.
+// As in the RFC grammar, hours followed by seconds need the minutes in between (`PT1H0M30S`, not `PT1H30S`).
+// Invalid inputs are rejected, including mixed weeks with other components, duplicate or
+// out-of-order units, skipped minutes, multiple `T` markers, time components without a preceding `T`,
+// surrounding whitespace, and values too large for a time.Duration.
 func ParseICalDuration(s string) (time.Duration, error) {
-	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, errEmpty
 	}
@@ -61,9 +66,9 @@ func ParseICalDuration(s string) (time.Duration, error) {
 	)
 
 	// Helper to read a positive integer
-	readInt := func() (int64, bool) {
+	readInt := func() (int64, error) {
 		if i >= len(s) || s[i] < '0' || s[i] > '9' {
-			return 0, false
+			return 0, errMissingUnit
 		}
 		start := i
 		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
@@ -71,9 +76,18 @@ func ParseICalDuration(s string) (time.Duration, error) {
 		}
 		v, err := strconv.ParseInt(s[start:i], 10, 64)
 		if err != nil {
-			return 0, false
+			return 0, errOverflow
 		}
-		return v, true
+		return v, nil
+	}
+
+	// add adds v units to dur. Both are non-negative, so overflow can only be upward.
+	add := func(v int64, unit time.Duration) error {
+		if v > (math.MaxInt64-dur)/int64(unit) {
+			return errOverflow
+		}
+		dur += v * int64(unit)
+		return nil
 	}
 
 	// Special-case weeks: PnW and nothing else
@@ -95,9 +109,11 @@ func ParseICalDuration(s string) (time.Duration, error) {
 		}
 		v, err := strconv.ParseInt(s[numStart:wpos], 10, 64)
 		if err != nil {
+			return 0, errOverflow
+		}
+		if err := add(v, 7*24*time.Hour); err != nil {
 			return 0, err
 		}
-		dur = v * 7 * 24 * int64(time.Hour)
 		return time.Duration(sign * dur), nil
 	}
 
@@ -119,9 +135,9 @@ func ParseICalDuration(s string) (time.Duration, error) {
 			continue
 		}
 
-		v, ok := readInt()
-		if !ok {
-			return 0, errMissingUnit
+		v, err := readInt()
+		if err != nil {
+			return 0, err
 		}
 		if i >= len(s) {
 			return 0, errMissingUnit
@@ -139,7 +155,7 @@ func ParseICalDuration(s string) (time.Duration, error) {
 			}
 			usedD = true
 			seenComponent = true
-			dur += v * 24 * int64(time.Hour)
+			err = add(v, 24*time.Hour)
 		case 'H':
 			if !inTime {
 				return 0, errTimeWithoutT
@@ -147,10 +163,13 @@ func ParseICalDuration(s string) (time.Duration, error) {
 			if usedH {
 				return 0, errDuplicateUnit
 			}
+			if usedM || usedS {
+				return 0, errUnitOrder
+			}
 			usedH = true
 			seenComponent = true
 			seenTimeComponent = true
-			dur += v * int64(time.Hour)
+			err = add(v, time.Hour)
 		case 'M':
 			if !inTime {
 				return 0, errTimeWithoutT
@@ -158,10 +177,13 @@ func ParseICalDuration(s string) (time.Duration, error) {
 			if usedM {
 				return 0, errDuplicateUnit
 			}
+			if usedS {
+				return 0, errUnitOrder
+			}
 			usedM = true
 			seenComponent = true
 			seenTimeComponent = true
-			dur += v * int64(time.Minute)
+			err = add(v, time.Minute)
 		case 'S':
 			if !inTime {
 				return 0, errTimeWithoutT
@@ -169,12 +191,19 @@ func ParseICalDuration(s string) (time.Duration, error) {
 			if usedS {
 				return 0, errDuplicateUnit
 			}
+			// dur-hour = 1*DIGIT "H" [dur-minute], so seconds can only follow hours through minutes.
+			if usedH && !usedM {
+				return 0, errMinutesSkipped
+			}
 			usedS = true
 			seenComponent = true
 			seenTimeComponent = true
-			dur += v * int64(time.Second)
+			err = add(v, time.Second)
 		default:
 			return 0, errUnexpectedChar
+		}
+		if err != nil {
+			return 0, err
 		}
 	}
 
