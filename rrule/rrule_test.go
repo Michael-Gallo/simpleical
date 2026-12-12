@@ -94,10 +94,22 @@ func TestParseRRule(t *testing.T) {
 			expectError: errInvalidCount,
 		},
 		{
-			name:        "Invalid rule: count must not be negative",
+			name:        "Invalid rule: count must not have a sign",
 			input:       "FREQ=DAILY;COUNT=-5",
 			want:        nil,
-			expectError: errInvalidCount,
+			expectError: strconv.ErrSyntax,
+		},
+		{
+			name:        "Invalid rule: count must not have a plus sign",
+			input:       "FREQ=DAILY;COUNT=+5",
+			want:        nil,
+			expectError: strconv.ErrSyntax,
+		},
+		{
+			name:        "Invalid rule: interval must not have a plus sign",
+			input:       "FREQ=DAILY;INTERVAL=+2",
+			want:        nil,
+			expectError: strconv.ErrSyntax,
 		},
 		{
 			name:  "Rule parts are case-insensitive and stored uppercase",
