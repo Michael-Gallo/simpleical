@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
+	"github.com/michael-gallo/simpleical/model"
 )
 
 // parseIcalLineWithReusableMap parses a single property line using a reusable parameter map.
@@ -45,7 +46,11 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 		if _, exists := params[key]; exists {
 			return fmt.Errorf("%w: %s", icalerr.ErrDuplicateParameter, key)
 		}
-		params[key] = unquoteParam(rawVal)
+		if isCalAddressListParam(key) {
+			params[key] = rawVal
+		} else {
+			params[key] = unquoteParam(rawVal)
+		}
 		return nil
 	}
 
@@ -81,11 +86,38 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 }
 
 // unquoteParam strips surrounding DQUOTE if present (RFC 5545 paramtext / quoted-string).
+// A list keeps its quotes, which tell its separators apart from commas inside a member.
 func unquoteParam(s string) string {
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		return s[1 : len(s)-1]
+		if _, _, isList := cutUnquotedComma(s); !isList {
+			return s[1 : len(s)-1]
+		}
 	}
 	return s
+}
+
+// isCalAddressListParam reports whether key names a parameter whose value is a list of
+// quoted addresses. Those keep their quotes so parseCalAddressList can require them.
+func isCalAddressListParam(key string) bool {
+	switch key {
+	case model.ParamMember, model.ParamDelegatedTo, model.ParamDelegatedFrom:
+		return true
+	}
+	return false
+}
+
+// cutUnquotedComma slices s around its first comma outside a quoted-string.
+func cutUnquotedComma(s string) (before, after string, found bool) {
+	inQuotes := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			inQuotes = !inQuotes
+		} else if c == ',' && !inQuotes {
+			return s[:i], s[i+1:], true
+		}
+	}
+	return s, "", false
 }
 
 // parseGeo parses a GEO property value "lat;lng" into two floats with range checks.

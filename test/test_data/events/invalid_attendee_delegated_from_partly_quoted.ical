@@ -1,0 +1,10 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Test//EN
+BEGIN:VEVENT
+UID:unquoted-address@example.com
+DTSTAMP:19970101T000000Z
+DTSTART:19970101T000000Z
+ATTENDEE;DELEGATED-FROM="mailto:doe@example.com",bob@example.com:mailto:hcabot@example.com
+END:VEVENT
+END:VCALENDAR
