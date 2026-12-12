@@ -21,13 +21,14 @@ func parseIcalLineWithReusableMap(line string, reusableParams map[string]string)
 	propertyName = beforeColon
 	if before, after, ok := strings.Cut(beforeColon, ";"); ok {
 		propertyName = before
-		paramString := after
-		if paramString != "" {
-			params = reusableParams
-			if err := splitParametersWithReusableMap(paramString, params); err != nil {
-				return "", nil, "", err
-			}
+		params = reusableParams
+		if err := splitParametersWithReusableMap(after, params); err != nil {
+			return "", nil, "", err
 		}
+	}
+	// x-name is a subset of iana-token, so this covers both.
+	if !isIANAToken(propertyName) {
+		return "", nil, "", fmt.Errorf("%w: invalid property name: %s", icalerr.ErrInvalidPropertyLine, line)
 	}
 
 	return propertyName, params, line[colonIndex+1:], nil
@@ -40,12 +41,16 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 	valStart := -1
 	inQuotes := false
 
-	store := func(rawKey, rawVal string) error {
-		key := strings.ToUpper(rawKey)
+	// store records the parameter that ends at end.
+	store := func(end int) error {
+		if valStart < 0 || !isIANAToken(paramString[keyStart:valStart-1]) {
+			return fmt.Errorf("%w: invalid parameter %q", icalerr.ErrInvalidPropertyLine, paramString[keyStart:end])
+		}
+		key := strings.ToUpper(paramString[keyStart : valStart-1])
 		if _, exists := params[key]; exists {
 			return fmt.Errorf("%w: %s", icalerr.ErrDuplicateParameter, key)
 		}
-		params[key] = unquoteParam(rawVal)
+		params[key] = unquoteParam(paramString[valStart:end])
 		return nil
 	}
 
@@ -63,21 +68,14 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 			if inQuotes {
 				continue
 			}
-			if valStart >= 0 {
-				if err := store(paramString[keyStart:valStart-1], paramString[valStart:i]); err != nil {
-					return err
-				}
+			if err := store(i); err != nil {
+				return err
 			}
 			keyStart = i + 1
 			valStart = -1
 		}
 	}
-	if valStart >= 0 {
-		if err := store(paramString[keyStart:valStart-1], paramString[valStart:]); err != nil {
-			return err
-		}
-	}
-	return nil
+	return store(len(paramString))
 }
 
 // unquoteParam strips surrounding DQUOTE if present (RFC 5545 paramtext / quoted-string).

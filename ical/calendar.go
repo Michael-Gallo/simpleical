@@ -9,10 +9,16 @@ import (
 func parseCalendarProperty(propertyName string, value string, params map[string]string, calendar *model.Calendar) error {
 	switch propertyName {
 	case model.PropVersion:
+		if err := checkVersion(value); err != nil {
+			return err
+		}
 		return setOnceProperty(&calendar.Version, value, propertyName, "VCALENDAR")
 	case model.PropProdID:
 		return setOnceProperty(&calendar.ProdID, value, propertyName, "VCALENDAR")
 	case model.PropCalscale:
+		if err := checkCalscale(value); err != nil {
+			return err
+		}
 		return setOnceProperty(&calendar.CalScale, value, propertyName, "VCALENDAR")
 	case model.PropMethod:
 		return setOnceProperty(&calendar.Method, value, propertyName, "VCALENDAR")
