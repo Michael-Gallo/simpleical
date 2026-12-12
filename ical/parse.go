@@ -260,6 +260,7 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 	var cursor componentCursor
 	var skip skipTracker
 	var sawComponent bool
+	var seen seenProperties
 
 	for {
 		line, ok := p.nextLogicalLine()
@@ -294,6 +295,7 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 			if currentState != stateSkipComponent {
 				p.begins = append(p.begins, componentBegin{state: currentState, line: p.line})
 			}
+			seen.begin(currentState)
 		case "END":
 			value = strings.ToUpper(strings.TrimRight(value, " \t"))
 			if currentState == stateSkipComponent {
@@ -314,6 +316,12 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 			}
 		default:
 			if currentState == stateSkipComponent {
+				continue
+			}
+			if err := seen.mark(currentState, propertyName); err != nil {
+				if err := p.dropLine(currentState, propertyName, err); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			if err := parsePropertyLine(propertyName, value, params, currentState, calendar, &cursor); err != nil {
