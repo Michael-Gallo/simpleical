@@ -18,7 +18,7 @@ func parseFreeBusyProperty(propertyName string, value string, params map[string]
 	case model.PropUID:
 		return setOnceProperty(&freeBusy.UID, value, propertyName, freeBusyLocation)
 	case model.PropContact:
-		return setOnceProperty(&freeBusy.Contact, value, propertyName, freeBusyLocation)
+		return setOnceTextProperty(&freeBusy.Contact, value, params, propertyName, freeBusyLocation)
 	case model.PropDTStart:
 		return setOnceTimePropertyWithParams(&freeBusy.DTStart, value, params, propertyName, freeBusyLocation)
 	case model.PropDTEnd:

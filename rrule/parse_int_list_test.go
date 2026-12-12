@@ -8,43 +8,43 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestParseSignedIntListBounded(t *testing.T) {
-	t.Run("int8", func(t *testing.T) {
+func TestParseIntList(t *testing.T) {
+	t.Run("BYWEEKNO", func(t *testing.T) {
 		tests := []struct {
 			name        string
 			input       string
-			want        []int8
+			want        []int
 			expectError error
 		}{
 			{
 				name:  "single positive value",
 				input: "20",
-				want:  []int8{20},
+				want:  []int{20},
 			},
 			{
 				name:  "explicit positive sign",
 				input: "+1",
-				want:  []int8{1},
+				want:  []int{1},
 			},
 			{
 				name:  "multiple values with explicit positive sign",
 				input: "+1,-2,+53",
-				want:  []int8{1, -2, 53},
+				want:  []int{1, -2, 53},
 			},
 			{
 				name:  "single negative value",
 				input: "-2",
-				want:  []int8{-2},
+				want:  []int{-2},
 			},
 			{
 				name:  "multiple comma-separated values",
 				input: "1,-2,53",
-				want:  []int8{1, -2, 53},
+				want:  []int{1, -2, 53},
 			},
 			{
 				name:  "minimum allowed negative value",
 				input: "-53",
-				want:  []int8{-53},
+				want:  []int{-53},
 			},
 			{
 				name:        "zero is rejected",
@@ -62,7 +62,7 @@ func TestParseSignedIntListBounded(t *testing.T) {
 				expectError: errInvalidWeekno,
 			},
 			{
-				name:        "overflowing int8 magnitude is rejected",
+				name:        "far above max is rejected",
 				input:       "130",
 				expectError: errInvalidWeekno,
 			},
@@ -100,7 +100,7 @@ func TestParseSignedIntListBounded(t *testing.T) {
 
 		for _, test := range tests {
 			t.Run(test.name, func(t *testing.T) {
-				got, err := parseSignedIntListBounded(test.input, int8(53), errInvalidWeekno)
+				got, err := parseIntList(test.input, 1, 53, signed, errInvalidWeekno)
 				if test.expectError != nil {
 					require.Error(t, err)
 					require.ErrorContains(t, err, test.expectError.Error())
@@ -114,32 +114,32 @@ func TestParseSignedIntListBounded(t *testing.T) {
 		}
 	})
 
-	t.Run("int16", func(t *testing.T) {
+	t.Run("BYSETPOS", func(t *testing.T) {
 		tests := []struct {
 			name        string
 			input       string
-			want        []int16
+			want        []int
 			expectError error
 		}{
 			{
 				name:  "single positive value",
 				input: "3",
-				want:  []int16{3},
+				want:  []int{3},
 			},
 			{
 				name:  "explicit positive sign",
 				input: "+366",
-				want:  []int16{366},
+				want:  []int{366},
 			},
 			{
 				name:  "multiple comma-separated values",
 				input: "1,-1,366",
-				want:  []int16{1, -1, 366},
+				want:  []int{1, -1, 366},
 			},
 			{
 				name:  "minimum allowed negative value",
 				input: "-366",
-				want:  []int16{-366},
+				want:  []int{-366},
 			},
 			{
 				name:        "zero is rejected",
@@ -160,7 +160,7 @@ func TestParseSignedIntListBounded(t *testing.T) {
 
 		for _, test := range tests {
 			t.Run(test.name, func(t *testing.T) {
-				got, err := parseSignedIntListBounded(test.input, int16(366), errInvalidBySetPos)
+				got, err := parseIntList(test.input, 1, 366, signed, errInvalidBySetPos)
 				if test.expectError != nil {
 					require.Error(t, err)
 					require.ErrorContains(t, err, test.expectError.Error())
@@ -175,13 +175,13 @@ func TestParseSignedIntListBounded(t *testing.T) {
 	})
 }
 
-func TestListParsersRejectTrailingComma(t *testing.T) {
-	_, err := parseUint8List("15,", 59, errInvalidBySecond)
-	require.ErrorIs(t, err, strconv.ErrSyntax)
+func TestParseUnsignedIntList(t *testing.T) {
+	got, err := parseIntList("0,15,59", 0, 59, unsigned, errInvalidByMinute)
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 15, 59}, got)
 
-	_, err = parseUnsignedIntList("1,", 1, 12, errInvalidByMonth)
-	require.ErrorIs(t, err, strconv.ErrSyntax)
-
-	_, err = parseSignedIntListCustom("1,", validByMonthDay, errInvalidByMonthDay)
-	require.ErrorIs(t, err, strconv.ErrSyntax)
+	for _, input := range []string{"15,", "-1", "+1", ""} {
+		_, err := parseIntList(input, 0, 59, unsigned, errInvalidByMinute)
+		require.ErrorIs(t, err, strconv.ErrSyntax, input)
+	}
 }
