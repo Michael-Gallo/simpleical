@@ -163,6 +163,23 @@ func TestReadLenientDropsPropertiesWhole(t *testing.T) {
 	}, calendars[0])
 }
 
+// TestReadLenientCountZero checks that an RRULE with COUNT=0 is dropped whole.
+// RFC 5545 3.3.10 counts DTSTART as the first occurrence, so the event keeps
+// that one occurrence instead of losing COUNT and repeating forever.
+func TestReadLenientCountZero(t *testing.T) {
+	calendars, problems, err := ical.ReadLenient(strings.NewReader(testRRuleCountZeroInput))
+	require.NoError(t, err)
+	assertProblems(t, []expectedProblem{
+		{8, "VEVENT", "RRULE", icalerr.ErrInvalidRRule},
+	}, problems)
+	require.Len(t, calendars, 1)
+	assert.Equal(t, []model.Event{{
+		UID:     "rrule@example.com",
+		DTStamp: utcDT(1997, 1, 1, 0, 0, 0),
+		Start:   utcDT(1997, 9, 2, 9, 0, 0),
+	}}, calendars[0].Events)
+}
+
 func TestReadLenientBrokenStructure(t *testing.T) {
 	testCases := []struct {
 		name      string
