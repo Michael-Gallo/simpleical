@@ -64,8 +64,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 		event.RecurrenceIDRange = rangeParam
 		return nil
 	case model.PropContact:
-		event.Contacts = append(event.Contacts, value)
-		return nil
+		return appendTextProperty(&event.Contacts, value, params)
 
 	case model.PropStatus:
 		status, err := parseEventStatus(value)
@@ -189,5 +188,5 @@ func validateEvent(event *model.Event, method string) error {
 	if !event.Start.IsZero() && !event.End.IsZero() && event.Start.IsDate() != event.End.IsDate() {
 		return icalerr.ErrMismatchedDateValueTypes
 	}
-	return nil
+	return validateUntil(event.RRule, event.Start.Form)
 }
