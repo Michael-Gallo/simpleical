@@ -21,10 +21,11 @@ var (
 	errTimeWithoutT     = errors.New("time components require a preceding 'T'")
 	errDuplicateUnit    = errors.New("duplicate time unit")
 	errUnitOrder        = errors.New("time units must appear in the order H, M, S")
-	errOverflow         = errors.New("duration out of range")
+	errOverflow         = errors.New("duration too large to represent")
 	errDuplicateT       = errors.New("duplicate 'T' marker")
 	errNoComponents     = errors.New("duration must have at least one component")
 	errTWithoutTimePart = errors.New("'T' marker must be followed by time components")
+	errMinutesSkipped   = errors.New("minutes are required between hours and seconds")
 )
 
 // maxDays keeps the day count within an int on 32-bit platforms.
@@ -35,11 +36,11 @@ const maxDays = math.MaxInt32
 // An optional leading '+' or '-' sign applies to both results.
 // Accepted forms are a weeks-only `PnW` (must be the only component) or `P[nD][T[nH][nM][nS]]`
 // with date units D (days) and time units H (hours), M (minutes), and S (seconds) after a `T` marker.
+// As in the RFC grammar, hours followed by seconds need the minutes in between (`PT1H0M30S`, not `PT1H30S`).
 // Invalid inputs are rejected, including mixed weeks with other components, duplicate or
-// out-of-order units, multiple `T` markers, time components without a preceding `T`, and
-// values too large to represent.
+// out-of-order units, skipped minutes, multiple `T` markers, time components without a preceding `T`,
+// surrounding whitespace, and values too large to represent.
 func ParseICalDuration(s string) (days int, exact time.Duration, err error) {
-	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, 0, errEmpty
 	}
@@ -197,6 +198,10 @@ func ParseICalDuration(s string) (days int, exact time.Duration, err error) {
 			}
 			if usedS {
 				return 0, 0, errDuplicateUnit
+			}
+			// dur-hour = 1*DIGIT "H" [dur-minute], so seconds can only follow hours through minutes.
+			if usedH && !usedM {
+				return 0, 0, errMinutesSkipped
 			}
 			usedS = true
 			seenComponent = true

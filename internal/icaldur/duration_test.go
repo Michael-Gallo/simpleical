@@ -54,7 +54,13 @@ func TestParseICalDuration(t *testing.T) {
 		{name: "hours after seconds", input: "PT5S3H", expectError: errUnitOrder},
 		{name: "hours after minutes", input: "PT5M3H", expectError: errUnitOrder},
 		{name: "minutes after seconds", input: "PT5S3M", expectError: errUnitOrder},
-		{name: "minutes skipped", input: "PT1H30S", want: time.Hour + 30*time.Second},
+		{name: "minutes skipped", input: "PT1H30S", expectError: errMinutesSkipped},
+		{name: "minutes skipped after days", input: "P1DT2H3S", expectError: errMinutesSkipped},
+		{name: "hours minutes seconds", input: "PT1H2M3S", want: time.Hour + 2*time.Minute + 3*time.Second},
+		{name: "days then seconds only", input: "P1DT3S", wantDays: 1, want: 3 * time.Second},
+		{name: "minutes then seconds", input: "PT2M3S", want: 2*time.Minute + 3*time.Second},
+		{name: "leading space", input: " P1D", expectError: errBadPrefix},
+		{name: "trailing space", input: "P1D ", expectError: errMissingUnit},
 		{name: "weeks missing unit", input: "PW", expectError: errMissingUnit},
 	}
 	for _, test := range tests {
