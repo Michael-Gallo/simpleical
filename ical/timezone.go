@@ -128,5 +128,9 @@ func validateObservance(tzProp *model.TimeZoneProperty) error {
 	if tzProp.TimeZoneOffsetTo == "" {
 		return icalerr.ErrMissingObservanceOffsetTo
 	}
+	// DTSTART is local time here, but UNTIL must always be UTC.
+	if err := validateUntil(tzProp.RRule, model.DateTimeFormUTC); err != nil {
+		return err
+	}
 	return nil
 }

@@ -24,6 +24,28 @@ var (
 	testRRuleUntilFloatingInput string
 	//go:embed test_data/rrule/valid_until_utc.ical
 	testRRuleUntilUTCInput string
+	//go:embed test_data/rrule/valid_until_utc_with_tzid_dtstart.ical
+	testRRuleUntilUTCWithTZIDInput string
+	//go:embed test_data/rrule/invalid_until_date_with_utc_dtstart.ical
+	testRRuleUntilDateWithUTCDTStartInput string
+	//go:embed test_data/rrule/invalid_until_floating_with_utc_dtstart.ical
+	testRRuleUntilFloatingWithUTCDTStartInput string
+	//go:embed test_data/rrule/valid_until_utc_with_floating_dtstart.ical
+	testRRuleUntilUTCWithFloatingDTStartInput string
+	//go:embed test_data/rrule/invalid_until_date_with_floating_dtstart.ical
+	testRRuleUntilDateWithFloatingDTStartInput string
+	//go:embed test_data/rrule/invalid_until_utc_with_date_dtstart.ical
+	testRRuleUntilUTCWithDateDTStartInput string
+	//go:embed test_data/rrule/invalid_until_floating_with_tzid_dtstart.ical
+	testRRuleUntilFloatingWithTZIDInput string
+	//go:embed test_data/rrule/invalid_until_todo.ical
+	testRRuleInvalidUntilTodoInput string
+	//go:embed test_data/rrule/invalid_until_journal.ical
+	testRRuleInvalidUntilJournalInput string
+	//go:embed test_data/rrule/invalid_until_floating_in_standard.ical
+	testRRuleUntilFloatingInStandardInput string
+	//go:embed test_data/rrule/invalid_until_floating_in_daylight.ical
+	testRRuleUntilFloatingInDaylightInput string
 )
 
 func TestRRuleIsCaseInsensitive(t *testing.T) {
@@ -62,6 +84,39 @@ func TestRRuleUntilPreservesForm(t *testing.T) {
 			cal, err := ical.ReadSingle(strings.NewReader(tc.input))
 			require.NoError(t, err)
 			assert.Equal(t, &tc.want, cal.Events[0].RRule.Until)
+		})
+	}
+}
+
+func TestRRuleUntilUTCWithTZIDDTStart(t *testing.T) {
+	_, err := ical.ReadSingle(strings.NewReader(testRRuleUntilUTCWithTZIDInput))
+	require.NoError(t, err)
+}
+
+func TestRRuleUntilUTCWithFloatingDTStart(t *testing.T) {
+	_, err := ical.ReadSingle(strings.NewReader(testRRuleUntilUTCWithFloatingDTStartInput))
+	require.NoError(t, err)
+}
+
+func TestRRuleRejectsUntilNotMatchingDTStart(t *testing.T) {
+	testCases := []struct {
+		name  string
+		input string
+	}{
+		{"DATE UNTIL, UTC DTSTART", testRRuleUntilDateWithUTCDTStartInput},
+		{"floating UNTIL, UTC DTSTART", testRRuleUntilFloatingWithUTCDTStartInput},
+		{"DATE UNTIL, floating DTSTART", testRRuleUntilDateWithFloatingDTStartInput},
+		{"UTC UNTIL, DATE DTSTART", testRRuleUntilUTCWithDateDTStartInput},
+		{"floating UNTIL, TZID DTSTART", testRRuleUntilFloatingWithTZIDInput},
+		{"VTODO", testRRuleInvalidUntilTodoInput},
+		{"VJOURNAL", testRRuleInvalidUntilJournalInput},
+		{"floating UNTIL in STANDARD", testRRuleUntilFloatingInStandardInput},
+		{"floating UNTIL in DAYLIGHT", testRRuleUntilFloatingInDaylightInput},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ical.ReadSingle(strings.NewReader(tc.input))
+			require.ErrorIs(t, err, icalerr.ErrUntilDTStartMismatch)
 		})
 	}
 }

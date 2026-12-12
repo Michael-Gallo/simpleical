@@ -193,5 +193,5 @@ func validateEvent(event *model.Event, method string) error {
 	if event.Duration != 0 && event.Start.IsDate() && event.Duration%(24*time.Hour) != 0 {
 		return icalerr.ErrDateDurationMustBeDayOrWeek
 	}
-	return nil
+	return validateUntil(event.RRule, event.Start.Form)
 }
