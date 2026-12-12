@@ -26,6 +26,8 @@ var (
 	testLenientPartlyValidPropertiesInput string
 	//go:embed test_data/lenient/invalid_misplaced_end.ical
 	testLenientMisplacedEndInput string
+	//go:embed test_data/lenient/invalid_empty_line_in_fold.ical
+	testLenientEmptyLineInFoldInput string
 )
 
 // expectedProblem is a ParseError to expect; a problem matches if it wraps err.
@@ -195,6 +197,96 @@ func TestReadLenientIOError(t *testing.T) {
 			assert.Len(t, calendars, 1)
 		})
 	}
+}
+
+// Empty lines and a byte order mark are not part of RFC 5545 (section 3.1), but
+// common in published feeds. ReadLenient skips them and reports each one.
+func TestReadLenientBlankLinesAndBOM(t *testing.T) {
+	emptyLines := func(lines ...int) []expectedProblem {
+		problems := make([]expectedProblem, 0, len(lines))
+		for _, line := range lines {
+			problems = append(problems, expectedProblem{line, "", "", icalerr.ErrInvalidCalendarEmptyLine})
+		}
+		return problems
+	}
+	minimalEvent := func(uid string) model.Event {
+		return model.Event{UID: uid, DTStamp: utcDT(1970, 1, 1, 0, 0, 0), Start: utcDT(1970, 1, 1, 0, 0, 0)}
+	}
+	blankLinesEvent := minimalEvent("minimal@example.com")
+	blankLinesEvent.Summary = text("Minimal Event")
+	blankLinesEvent.Alarms = []model.Alarm{{Action: model.AlarmActionAudio, Trigger: triggerStart(-15 * time.Minute)}}
+
+	testCases := []struct {
+		name      string
+		input     string
+		problems  []expectedProblem
+		calendars []*model.Calendar
+	}{
+		{
+			// The SUMMARY continuation after an empty line joins the line before it.
+			name:     "Blank lines",
+			input:    testCalendarBlankLinesInput,
+			problems: emptyLines(1, 4, 6, 11, 13, 17, 20, 21, 23, 25, 26),
+			calendars: []*model.Calendar{{
+				ProdID: "-//Event//Event Calendar//EN", Version: "2.0",
+				Events: []model.Event{blankLinesEvent},
+			}},
+		},
+		{
+			name:     "Blank lines between and after calendars",
+			input:    testMultipleCalendarsBlankLinesInput,
+			problems: emptyLines(10, 11, 21),
+			calendars: []*model.Calendar{
+				{ProdID: "-//First//EN", Version: "2.0", Events: []model.Event{minimalEvent("first@example.com")}},
+				{ProdID: "-//Second//EN", Version: "2.0", Events: []model.Event{minimalEvent("second@example.com")}},
+			},
+		},
+		{
+			name:     "Byte order mark",
+			input:    testCalendarBOMInput,
+			problems: []expectedProblem{{1, "", "", icalerr.ErrInvalidCalendarByteOrderMark}},
+			calendars: []*model.Calendar{{
+				ProdID: "-//Bom//EN", Version: "2.0",
+				Events: []model.Event{minimalEvent("bom@example.com")},
+			}},
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ical.Read(strings.NewReader(tc.input))
+			require.Error(t, err, "fixture must be one that Read rejects")
+
+			calendars, problems, err := ical.ReadLenient(strings.NewReader(tc.input))
+			require.NoError(t, err)
+			assertProblems(t, tc.problems, problems)
+			assert.Equal(t, tc.calendars, calendars)
+		})
+	}
+
+	t.Run("Only blank lines", func(t *testing.T) {
+		calendars, problems, err := ical.ReadLenient(strings.NewReader(testOnlyBlankLinesInput))
+		require.ErrorIs(t, err, icalerr.ErrNoCalendarFound)
+		assert.Nil(t, calendars)
+		assertProblems(t, emptyLines(1, 2, 3), problems)
+	})
+}
+
+// An empty line between a property and its folded continuation is reported, and
+// the continuation still belongs to the property. Read reports the empty line
+// rather than the continuation it leaves behind.
+func TestReadLenientEmptyLineInFold(t *testing.T) {
+	_, err := ical.Read(strings.NewReader(testLenientEmptyLineInFoldInput))
+	var parseErr *ical.ParseError
+	require.ErrorAs(t, err, &parseErr)
+	assert.Equal(t, 9, parseErr.Line)
+	require.ErrorIs(t, err, icalerr.ErrInvalidCalendarEmptyLine)
+
+	calendars, problems, err := ical.ReadLenient(strings.NewReader(testLenientEmptyLineInFoldInput))
+	require.NoError(t, err)
+	assertProblems(t, []expectedProblem{{9, "", "", icalerr.ErrInvalidCalendarEmptyLine}}, problems)
+	require.Len(t, calendars, 1)
+	require.Len(t, calendars[0].Events, 1)
+	assert.Equal(t, "Minimal Event", calendars[0].Events[0].Summary.Value)
 }
 
 // For every fixture, ReadLenient agrees with Read if the input is valid, and

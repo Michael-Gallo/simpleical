@@ -11,6 +11,8 @@ var (
 	ErrNoCalendarFound                   = errors.New("empty calendar sent")
 	ErrInvalidCalendarFormatMissingBegin = errors.New("invalid calendar format: must start with BEGIN:VCALENDAR")
 	ErrInvalidCalendarFormatMissingEnd   = errors.New("invalid calendar format: must end with END:VCALENDAR")
+	ErrInvalidCalendarEmptyLine          = errors.New("invalid calendar format: must not contain empty lines")
+	ErrInvalidCalendarByteOrderMark      = errors.New("invalid calendar format: must not start with a byte order mark")
 	ErrNestedBeginVCalendar              = errors.New("invalid calendar format: BEGIN:VCALENDAR cannot appear inside a calendar")
 	ErrContentAfterEndBlock              = errors.New("content after END:VCALENDAR")
 	ErrTemplateInvalidEndBlock           = errors.New("invalid end block")

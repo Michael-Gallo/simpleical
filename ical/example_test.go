@@ -130,7 +130,7 @@ func ExampleParseError() {
 		fmt.Println(parseErr.Err)
 	}
 	// Output:
-	// 11
+	// 10
 	// VEVENT
 	// SUMMARY
 	// invalid TEXT escape sequence
@@ -146,7 +146,7 @@ func ExampleParseError_Error() {
 	_, err = ical.Read(file)
 	fmt.Println(err)
 	// Output:
-	// line 11: VEVENT SUMMARY: invalid TEXT escape sequence
+	// line 10: VEVENT SUMMARY: invalid TEXT escape sequence
 }
 
 func ExampleParseError_Unwrap() {
