@@ -1,0 +1,16 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Test//EN
+BEGIN:VEVENT
+UID:multi-value-params@example.com
+DTSTAMP:19970101T000000Z
+DTSTART:19970101T000000Z
+ATTENDEE;MEMBER="mailto:projectA@example.com","mailto:projectB@example.com":
+ mailto:janedoe@example.com
+ATTENDEE;DELEGATED-TO="mailto:jdoe@example.com","mailto:jqpublic@example.com
+ ";RSVP=TRUE:mailto:jsmith@example.com
+ATTENDEE;DELEGATED-FROM="mailto:doe,jane@example.com","mailto:bob@example.com
+ ":mailto:hcabot@example.com
+ATTENDEE;MEMBER="mailto:staff,all@example.com":mailto:iamboss@example.com
+END:VEVENT
+END:VCALENDAR
