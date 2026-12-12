@@ -335,7 +335,13 @@ func (p *parser) validate(calendar *model.Calendar, sawComponent bool) error {
 	if err := validateEvents(calendar, p.componentError); err != nil {
 		return err
 	}
-	return validateCalendarTZIDs(calendar, p.componentError)
+	if err := validateCalendarRecurrenceIDs(calendar, p.componentError); err != nil {
+		return err
+	}
+	if err := validateCalendarTZIDs(calendar, p.componentError); err != nil {
+		return err
+	}
+	return validateCalendarEndOrder(calendar, p.componentError)
 }
 
 // report handles a problem that a lenient parser can carry on after. It returns
