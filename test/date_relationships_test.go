@@ -91,8 +91,8 @@ func TestInvalidDateRelationships(t *testing.T) {
 		{"VEVENT DTEND before DTSTART, different TZIDs", testEventDTEndBeforeDTStartTwoZonesInput, icalerr.ErrEndBeforeStart},
 		{"VTODO TZID DUE before UTC DTSTART", testTodoDueBeforeDTStartZoneInput, icalerr.ErrEndBeforeStart},
 		{"VEVENT RECURRENCE-ID value type", testEventRecurrenceIDValueTypeInput, icalerr.ErrMismatchedRecurrenceIDType},
-		{"VEVENT floating DTSTART, UTC RECURRENCE-ID", testEventRecurrenceIDFloatingInput, icalerr.ErrMismatchedRecurrenceIDFloating},
-		{"VEVENT UTC DTSTART, floating RECURRENCE-ID", testEventRecurrenceIDNotFloatingInput, icalerr.ErrMismatchedRecurrenceIDFloating},
+		{"VEVENT floating DTSTART, UTC RECURRENCE-ID", testEventRecurrenceIDFloatingInput, icalerr.ErrRecurrenceIDFloatingMismatch},
+		{"VEVENT UTC DTSTART, floating RECURRENCE-ID", testEventRecurrenceIDNotFloatingInput, icalerr.ErrRecurrenceIDFloatingMismatch},
 		{"VTODO RECURRENCE-ID value type", testTodoRecurrenceIDValueTypeInput, icalerr.ErrMismatchedRecurrenceIDType},
 		{"VJOURNAL RECURRENCE-ID value type", testJournalRecurrenceIDValueTypeInput, icalerr.ErrMismatchedRecurrenceIDType},
 	}

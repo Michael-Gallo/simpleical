@@ -168,7 +168,7 @@ func validateRecurrenceIDs[T any](components []T, state parserState, report comp
 		case (form == model.DateTimeFormDate) != recurrenceID.IsDate():
 			err = icalerr.ErrMismatchedRecurrenceIDType
 		case (form == model.DateTimeFormFloating) != (recurrenceID.Form == model.DateTimeFormFloating):
-			err = icalerr.ErrMismatchedRecurrenceIDFloating
+			err = icalerr.ErrRecurrenceIDFloatingMismatch
 		}
 		if err := report(state, i, err); err != nil {
 			return err
