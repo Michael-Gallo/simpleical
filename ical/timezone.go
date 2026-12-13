@@ -60,7 +60,7 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 		}
 		return setOnceProperty(&tzProp.TimeZoneOffsetTo, model.UTCOffset(offset), propertyName, timezoneLocation)
 	case model.PropDTStart:
-		parsedTime, err := parseTimezoneLocalTime(value, propertyName)
+		parsedTime, err := parseTimezoneLocalTime(value, propertyName, params)
 		if err != nil {
 			return err
 		}
@@ -70,7 +70,7 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 	case model.PropRDate:
 		dates := tzProp.Rdate // set only once every value is known to be valid
 		for part := range strings.SplitSeq(value, ",") {
-			parsedTime, err := parseTimezoneLocalTime(part, propertyName)
+			parsedTime, err := parseTimezoneLocalTime(part, propertyName, params)
 			if err != nil {
 				return err
 			}
@@ -93,7 +93,13 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 
 // parseTimezoneLocalTime parses DTSTART/RDATE values for STANDARD/DAYLIGHT.
 // RFC 5545 requires these to be local wall-time values (no trailing "Z").
-func parseTimezoneLocalTime(value, propertyName string) (model.DateTime, error) {
+func parseTimezoneLocalTime(value, propertyName string, params map[string]string) (model.DateTime, error) {
+	if _, ok := params[model.ParamTZID]; ok {
+		return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired
+	}
+	if kind, ok := params[model.ParamValue]; ok && !strings.EqualFold(kind, "DATE-TIME") {
+		return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired
+	}
 	temporal, err := icaldur.ParseTemporalDateTime(value)
 	if err != nil {
 		return model.DateTime{}, fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, timezoneLocation, propertyName, err)

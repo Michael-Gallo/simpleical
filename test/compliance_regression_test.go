@@ -52,6 +52,17 @@ var (
 
 	//go:embed test_data/spec_gaps/valid_date_ignores_time_parts.ical
 	testGapValidDateIgnoresTimePartsInput string
+	//go:embed test_data/spec_gaps/invalid_dtstart_text.ical
+	testGapInvalidDTStartTextInput string
+
+	//go:embed test_data/spec_gaps/invalid_dtstart_empty_value.ical
+	testGapInvalidDTStartEmptyValueInput string
+
+	//go:embed test_data/spec_gaps/invalid_observance_tzid.ical
+	testGapInvalidObservanceTZIDInput string
+
+	//go:embed test_data/spec_gaps/invalid_stamp_date_type.ical
+	testGapInvalidStampDateTypeInput string
 )
 
 func TestClassAcceptsXName(t *testing.T) {
@@ -150,4 +161,24 @@ func TestDateIgnoresTimeParts(t *testing.T) {
 		assert.Nil(t, rule.BySecond)
 		assert.Equal(t, []int{1}, rule.ByMonth)
 	}
+}
+
+// A declared type must be allowed even if the bytes look like a valid DATE-TIME.
+func TestExplicitDateValueTypes(t *testing.T) {
+	for name, input := range map[string]string{
+		"DTSTART as TEXT":     testGapInvalidDTStartTextInput,
+		"DTSTART empty VALUE": testGapInvalidDTStartEmptyValueInput,
+		"DTSTAMP as DATE":     testGapInvalidStampDateTypeInput,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ical.ReadSingle(strings.NewReader(input))
+			require.ErrorIs(t, err, icalerr.ErrParseErrorInComponent)
+		})
+	}
+}
+
+// RFC 5545 section 3.8.2.4 requires local time without TZID in an observance.
+func TestObservanceStartRejectsTZID(t *testing.T) {
+	_, err := ical.ReadSingle(strings.NewReader(testGapInvalidObservanceTZIDInput))
+	require.ErrorIs(t, err, icalerr.ErrTimezoneLocalTimeRequired)
 }
