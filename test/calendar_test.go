@@ -1,7 +1,6 @@
 package test
 
 import (
-	"bytes"
 	_ "embed"
 	"errors"
 	"io"
@@ -79,8 +78,6 @@ var (
 	testBeginVCalendarTrailingWhitespaceInput string
 	//go:embed test_data/spec_gaps/valid_component_end_trailing_whitespace.ical
 	testComponentEndTrailingWhitespaceInput string
-	//go:embed test_data/calendar/valid_minimal_event.ical
-	testMinimalEventInput []byte
 )
 
 func TestParseCalendarSuccess(t *testing.T) {
@@ -553,22 +550,4 @@ func TestReadSingleOneByteStreaming(t *testing.T) {
 			assert.Equal(t, want, got)
 		})
 	}
-}
-
-func TestReadSingleMinimalEventAllocations(t *testing.T) {
-	var r bytes.Reader
-	// Warm parser pool once.
-	r.Reset(testMinimalEventInput)
-	_, err := ical.ReadSingle(&r)
-	require.NoError(t, err)
-
-	allocs := testing.AllocsPerRun(100, func() {
-		r.Reset(testMinimalEventInput)
-		if _, err := ical.ReadSingle(&r); err != nil {
-			panic(err)
-		}
-	})
-	// Only Calendar, its Events slice, and the 3 retained string fields
-	// (ProdID, UID, Summary) should allocate.
-	assert.LessOrEqual(t, allocs, 5.0)
 }

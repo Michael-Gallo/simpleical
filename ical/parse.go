@@ -807,10 +807,7 @@ func (p *parser) nextLogicalLine() ([]byte, bool) {
 
 	// Copy line into unfoldBuf before any further buffer fill can overwrite p.buf.
 	p.unfoldBuf = append(p.unfoldBuf[:0], line...)
-	for {
-		if !p.ensurePeekByte() {
-			break
-		}
+	for p.ensurePeekByte() {
 		next := p.buf[p.pos]
 		if p.lenient && (next == '\r' || next == '\n') {
 			if p.consumeLenientEmptyLine() {

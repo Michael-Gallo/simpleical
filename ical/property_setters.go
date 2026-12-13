@@ -149,9 +149,9 @@ func setOnceBoundedIntBytes(field *int, value []byte, lo, hi int, rangeErr error
 	}
 	var intValue int
 	if neg {
-		intValue = -int(u) //nolint:gosec // u is bounded by math.MaxInt+1 above
+		intValue = -int(u)
 	} else {
-		intValue = int(u) //nolint:gosec // u is bounded by math.MaxInt above
+		intValue = int(u)
 	}
 	if intValue < lo || intValue > hi {
 		return rangeErr

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -473,19 +472,6 @@ func parseFloatBytes(b []byte) (float64, error) {
 	return strconv.ParseFloat(string(b), 64)
 }
 
-// parseFloat parses an RFC 5545 FLOAT (section 3.3.7) from a string.
-func parseFloat(s string) (float64, error) {
-	digits := s
-	if len(digits) > 0 && (digits[0] == '+' || digits[0] == '-') {
-		digits = digits[1:]
-	}
-	whole, fraction, hasFraction := strings.Cut(digits, ".")
-	if !isDigits(whole) || (hasFraction && !isDigits(fraction)) {
-		return 0, strconv.ErrSyntax
-	}
-	return strconv.ParseFloat(s, 64)
-}
-
 // isDigitsBytes reports whether b is one or more ASCII digits.
 func isDigitsBytes(b []byte) bool {
 	for _, c := range b {
@@ -494,16 +480,6 @@ func isDigitsBytes(b []byte) bool {
 		}
 	}
 	return len(b) > 0
-}
-
-// isDigits reports whether s is one or more ASCII digits.
-func isDigits(s string) bool {
-	for i := range len(s) {
-		if s[i]-'0' > 9 {
-			return false
-		}
-	}
-	return s != ""
 }
 
 // parseFastMailto handles the common "mailto:user@host" (case-insensitive scheme)

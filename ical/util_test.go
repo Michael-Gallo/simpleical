@@ -113,16 +113,22 @@ func TestFindUnquotedColonIndex(t *testing.T) {
 }
 
 func TestParseFloat(t *testing.T) {
-	for _, valid := range []string{"0", "37.386013", "-122.082932", "+1.5", "1000000.0000001"} {
-		_, err := parseFloat(valid)
-		require.NoError(t, err, valid)
-		_, err = parseFloatBytes([]byte(valid))
-		require.NoError(t, err, valid)
+	for _, tc := range []struct {
+		in   string
+		want float64
+	}{
+		{"0", 0},
+		{"37.386013", 37.386013},
+		{"-122.082932", -122.082932},
+		{"+1.5", 1.5},
+		{"1000000.0000001", 1000000.0000001},
+	} {
+		got, err := parseFloatBytes([]byte(tc.in))
+		require.NoError(t, err, tc.in)
+		assert.InDelta(t, tc.want, got, 1e-12, tc.in)
 	}
 	for _, invalid := range []string{"", "-", "+-1", "NaN", "Inf", "0x1p4", "1e2", "1_0", ".5", "5."} {
-		_, err := parseFloat(invalid)
-		require.Error(t, err, invalid)
-		_, err = parseFloatBytes([]byte(invalid))
+		_, err := parseFloatBytes([]byte(invalid))
 		require.Error(t, err, invalid)
 	}
 }
