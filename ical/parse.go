@@ -341,6 +341,7 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 			if currentState == stateSkipComponent {
 				continue
 			}
+			previous := seen
 			if err := seen.mark(currentState, propertyName); err != nil {
 				if err := p.dropLine(currentState, propertyName, err); err != nil {
 					return nil, err
@@ -348,6 +349,8 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 				continue
 			}
 			if err := parsePropertyLine(propertyName, value, params, currentState, calendar, &cursor); err != nil {
+				// Dropping an invalid property must allow a later valid one.
+				seen = previous
 				if err := p.dropLine(currentState, propertyName, err); err != nil {
 					return nil, err
 				}

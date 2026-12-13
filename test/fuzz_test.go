@@ -14,7 +14,7 @@ import (
 //go:embed test_data
 var fuzzSeeds embed.FS
 
-// FuzzRead feeds arbitrary input to the parser, starting from every fixture.
+// FuzzRead feeds arbitrary input to both parser modes, starting from every fixture.
 // Besides not panicking, Read must return either calendars or an error, and
 // must not care whether lines end in LF or CRLF.
 func FuzzRead(f *testing.F) {
@@ -34,6 +34,15 @@ func FuzzRead(f *testing.F) {
 			require.Nil(t, calendars)
 		} else {
 			require.NotEmpty(t, calendars)
+		}
+
+		recovered, problems, fatal := ical.ReadLenient(bytes.NewReader(data))
+		if err == nil {
+			require.NoError(t, fatal)
+			require.Empty(t, problems)
+			require.Len(t, recovered, len(calendars))
+		} else {
+			require.True(t, fatal != nil || len(problems) > 0, "lenient parser silently accepted invalid input")
 		}
 
 		if bytes.ContainsRune(data, '\r') {
