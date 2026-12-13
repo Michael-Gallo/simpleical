@@ -242,6 +242,24 @@ func TestParseUTCOffset(t *testing.T) {
 	}
 }
 
+func TestUTCTimeMatchesStdlib(t *testing.T) {
+	// Verify every day across a full 400-year Gregorian cycle plus year 0000 and 9999.
+	for _, yearRange := range [][2]int{{0, 0}, {1900, 2300}, {9999, 9999}} {
+		for year := yearRange[0]; year <= yearRange[1]; year++ {
+			for month := 1; month <= 12; month++ {
+				maxDay := daysInMonth(year, month)
+				for day := 1; day <= maxDay; day++ {
+					got := utcTime(year, month, day, 13, 45, 59)
+					want := time.Date(year, time.Month(month), day, 13, 45, 59, 0, time.UTC)
+					if !got.Equal(want) || got != want {
+						t.Fatalf("mismatch for %04d-%02d-%02d: got %v, want %v", year, month, day, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
 func BenchmarkParseTemporalDateTime(b *testing.B) {
 	times := []string{
 		"20250928T183000Z",

@@ -6,7 +6,6 @@ package icaldur
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -35,44 +34,88 @@ type Temporal struct {
 
 const valueTypeDate = "DATE"
 
-// atoiDigits parses s as an unsigned decimal integer. Unlike strconv.Atoi it
-// rejects a leading sign, which DATE and TIME values do not allow.
-func atoiDigits(s string) (int, error) {
-	n := 0
-	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
-			return 0, ErrInvalidTimeFormat
-		}
-		n = n*10 + int(s[i]-'0')
-	}
-	return n, nil
+// byteSeq allows sharing zero-allocation parsers across string and []byte inputs.
+type byteSeq interface {
+	~string | ~[]byte
 }
 
-// parseDateParts parses YYYYMMDD from the first 8 characters of value.
-func parseDateParts(value string) (year, month, day int, err error) {
-	year, err = atoiDigits(value[0:4])
-	if err != nil {
+// monthDays holds the number of days per month (1-indexed) in a non-leap year.
+var monthDays = [13]uint8{0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+
+// daysInMonth returns the number of days in month (1..12) of year.
+func daysInMonth(year, month int) int {
+	if month == 2 && year%4 == 0 && (year%100 != 0 || year%400 == 0) {
+		return 29
+	}
+	return int(monthDays[month])
+}
+
+// daysFromCivil returns days since 1970-01-01 (Howard Hinnant's algorithm)
+// for a validated Gregorian civil date (year 0..9999, month 1..12, day 1..daysInMonth).
+func daysFromCivil(y, m, d int) int64 {
+	if m <= 2 {
+		y--
+	}
+	era := y / 400
+	if y < 0 {
+		era = (y - 399) / 400
+	}
+	yoe := y - era*400 // [0, 399]
+	mp := m + 9
+	if m > 2 {
+		mp = m - 3
+	}
+	doy := (153*mp+2)/5 + d - 1            // [0, 365]
+	doe := yoe*365 + yoe/4 - yoe/100 + doy // [0, 146096]
+	return int64(era*146097+doe) - 719468
+}
+
+// utcTime builds a UTC time.Time from validated civil components without the
+// normalization and reverse-calendar overhead of time.Date + Time.Day.
+func utcTime(year, month, day, hour, minute, second int) time.Time {
+	sec := daysFromCivil(year, month, day)*86400 + int64(hour*3600+minute*60+second)
+	return time.Unix(sec, 0).UTC()
+}
+
+// parse2Digits parses two ASCII decimal digits without loops or sign handling.
+func parse2Digits(a, b byte) (int, bool) {
+	d0, d1 := a-'0', b-'0'
+	if d0 > 9 || d1 > 9 {
+		return 0, false
+	}
+	return int(d0)*10 + int(d1), true
+}
+
+// parseDateParts parses and validates YYYYMMDD from the first 8 bytes of value.
+// Caller must ensure len(value) >= 8.
+func parseDateParts[S byteSeq](value S) (year, month, day int, err error) {
+	y0, ok0 := parse2Digits(value[0], value[1])
+	y1, ok1 := parse2Digits(value[2], value[3])
+	if !ok0 || !ok1 {
 		return 0, 0, 0, ErrInvalidTimeFormat
 	}
-	month, err = atoiDigits(value[4:6])
-	if err != nil {
+	year = y0*100 + y1
+
+	month, ok := parse2Digits(value[4], value[5])
+	if !ok {
 		return 0, 0, 0, ErrInvalidTimeFormat
 	}
 	if month < 1 || month > 12 {
 		return 0, 0, 0, ErrInvalidTimeValue
 	}
-	day, err = atoiDigits(value[6:8])
-	if err != nil {
+
+	day, ok = parse2Digits(value[6], value[7])
+	if !ok {
 		return 0, 0, 0, ErrInvalidTimeFormat
 	}
-	if day < 1 || day > 31 {
+	if day < 1 || (day > 28 && day > daysInMonth(year, month)) {
 		return 0, 0, 0, ErrInvalidTimeValue
 	}
 	return year, month, day, nil
 }
 
 // parseIcalDate parses an 8-digit DATE value (YYYYMMDD) into a Temporal.
-func parseIcalDate(value string) (Temporal, error) {
+func parseIcalDate[S byteSeq](value S) (Temporal, error) {
 	if len(value) != 8 {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
@@ -80,16 +123,12 @@ func parseIcalDate(value string) (Temporal, error) {
 	if err != nil {
 		return Temporal{}, err
 	}
-	t := time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
-	if t.Day() != day {
-		return Temporal{}, ErrInvalidTimeValue
-	}
-	return Temporal{Form: FormDate, Time: t}, nil
+	return Temporal{Form: FormDate, Time: utcTime(year, month, day, 0, 0, 0)}, nil
 }
 
-// ParseTemporalDateTime parses a DATE-TIME value, distinguishing UTC vs floating.
+// parseTemporalDateTime parses a DATE-TIME value, distinguishing UTC vs floating.
 // Leap second 60 is accepted and stored as 59 per RFC 5545 SHOULD guidance.
-func ParseTemporalDateTime(value string) (Temporal, error) {
+func parseTemporalDateTime[S byteSeq](value S) (Temporal, error) {
 	length := len(value)
 	if length != 15 && length != 16 {
 		return Temporal{}, ErrInvalidTimeFormat
@@ -101,31 +140,31 @@ func ParseTemporalDateTime(value string) (Temporal, error) {
 		}
 		isUTC = true
 	}
+	if value[8] != 'T' {
+		return Temporal{}, ErrInvalidTimeFormat
+	}
 
 	year, month, day, err := parseDateParts(value)
 	if err != nil {
 		return Temporal{}, err
 	}
-	if value[8] != 'T' {
-		return Temporal{}, ErrInvalidTimeFormat
-	}
 
-	hour, err := atoiDigits(value[9:11])
-	if err != nil {
+	hour, ok := parse2Digits(value[9], value[10])
+	if !ok {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
 	if hour > 23 {
 		return Temporal{}, ErrInvalidTimeValue
 	}
-	minute, err := atoiDigits(value[11:13])
-	if err != nil {
+	minute, ok := parse2Digits(value[11], value[12])
+	if !ok {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
 	if minute > 59 {
 		return Temporal{}, ErrInvalidTimeValue
 	}
-	second, err := atoiDigits(value[13:15])
-	if err != nil {
+	second, ok := parse2Digits(value[13], value[14])
+	if !ok {
 		return Temporal{}, ErrInvalidTimeFormat
 	}
 	// RFC 5545 allows second 60 for a positive leap second; map to 59.
@@ -136,56 +175,87 @@ func ParseTemporalDateTime(value string) (Temporal, error) {
 		second = 59
 	}
 
-	t := time.Date(year, time.Month(month), day, hour, minute, second, 0, time.UTC)
-	if t.Day() != day {
-		return Temporal{}, ErrInvalidTimeValue
-	}
 	form := FormFloating
 	if isUTC {
 		form = FormUTC
 	}
-	return Temporal{Form: form, Time: t}, nil
+	return Temporal{Form: form, Time: utcTime(year, month, day, hour, minute, second)}, nil
+}
+
+// ParseTemporalDateTime parses a DATE-TIME value, distinguishing UTC vs floating.
+// Leap second 60 is accepted and stored as 59 per RFC 5545 SHOULD guidance.
+func ParseTemporalDateTime(value string) (Temporal, error) {
+	return parseTemporalDateTime(value)
+}
+
+// ParseTemporalDateTimeBytes parses a DATE-TIME byte slice without allocating a string.
+func ParseTemporalDateTimeBytes(value []byte) (Temporal, error) {
+	return parseTemporalDateTime(value)
+}
+
+// isValueTypeDate reports whether valueType matches "DATE" ASCII case-insensitively.
+func isValueTypeDate(valueType string) bool {
+	return valueType == valueTypeDate || (len(valueType) == 4 && strings.EqualFold(valueType, valueTypeDate))
 }
 
 // ParseTemporal parses a DATE or DATE-TIME value.
 func ParseTemporal(value, valueType string) (Temporal, error) {
-	if strings.EqualFold(valueType, valueTypeDate) {
+	if valueType != "" && isValueTypeDate(valueType) {
 		return parseIcalDate(value)
 	}
-	return ParseTemporalDateTime(value)
+	return parseTemporalDateTime(value)
+}
+
+// ParseTemporalBytes parses a DATE or DATE-TIME byte slice without allocating a string.
+func ParseTemporalBytes(value []byte, valueType string) (Temporal, error) {
+	if valueType != "" && isValueTypeDate(valueType) {
+		return parseIcalDate(value)
+	}
+	return parseTemporalDateTime(value)
 }
 
 // ParseUTCOffset parses a UTC-OFFSET value: [+/-]HHMM[SS].
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.14
 func ParseUTCOffset(value string) (string, error) {
-	if len(value) != 5 && len(value) != 7 {
-		return "", ErrInvalidUTCOffset
+	if err := validateUTCOffset(value); err != nil {
+		return "", err
 	}
-	if value[0] != '+' && value[0] != '-' {
-		return "", ErrInvalidUTCOffset
+	return value, nil
+}
+
+// ValidateUTCOffsetBytes validates a UTC-OFFSET byte slice without allocating a string.
+func ValidateUTCOffsetBytes(value []byte) error {
+	return validateUTCOffset(value)
+}
+
+// validateUTCOffset validates [+/-]HHMM[SS] and rejects negative-zero offsets.
+func validateUTCOffset[S byteSeq](value S) error {
+	n := len(value)
+	if n != 5 && n != 7 {
+		return ErrInvalidUTCOffset
 	}
-	for i := 1; i < len(value); i++ {
-		if value[i] < '0' || value[i] > '9' {
-			return "", ErrInvalidUTCOffset
+	sign := value[0]
+	if sign != '+' && sign != '-' {
+		return ErrInvalidUTCOffset
+	}
+	hour, ok := parse2Digits(value[1], value[2])
+	if !ok || hour > 23 {
+		return ErrInvalidUTCOffset
+	}
+	minute, ok := parse2Digits(value[3], value[4])
+	if !ok || minute > 59 {
+		return ErrInvalidUTCOffset
+	}
+	sec := 0
+	if n == 7 {
+		sec, ok = parse2Digits(value[5], value[6])
+		if !ok || sec > 59 {
+			return ErrInvalidUTCOffset
 		}
 	}
 	// RFC 5545 forbids negative-zero offsets.
-	if value == "-0000" || value == "-000000" {
-		return "", ErrInvalidUTCOffset
+	if sign == '-' && hour == 0 && minute == 0 && sec == 0 {
+		return ErrInvalidUTCOffset
 	}
-	hour, err := strconv.Atoi(value[1:3])
-	if err != nil || hour > 23 {
-		return "", ErrInvalidUTCOffset
-	}
-	minute, err := strconv.Atoi(value[3:5])
-	if err != nil || minute > 59 {
-		return "", ErrInvalidUTCOffset
-	}
-	if len(value) == 7 {
-		sec, err := strconv.Atoi(value[5:7])
-		if err != nil || sec > 59 {
-			return "", ErrInvalidUTCOffset
-		}
-	}
-	return value, nil
+	return nil
 }

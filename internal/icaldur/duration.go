@@ -7,8 +7,6 @@ package icaldur
 import (
 	"errors"
 	"math"
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -41,7 +39,18 @@ const maxDays = math.MaxInt32
 // out-of-order units, skipped minutes, multiple `T` markers, time components without a preceding `T`,
 // surrounding whitespace, and values too large to represent.
 func ParseICalDuration(s string) (days int, exact time.Duration, err error) {
-	if s == "" {
+	return parseICalDuration(s)
+}
+
+// ParseICalDurationBytes parses an iCalendar duration byte slice without allocating a string.
+func ParseICalDurationBytes(s []byte) (days int, exact time.Duration, err error) {
+	return parseICalDuration(s)
+}
+
+// parseICalDuration parses an RFC 5545 duration from a string or byte slice in a single pass.
+func parseICalDuration[S byteSeq](s S) (days int, exact time.Duration, err error) {
+	n := len(s)
+	if n == 0 {
 		return 0, 0, errEmpty
 	}
 
@@ -49,16 +58,16 @@ func ParseICalDuration(s string) (days int, exact time.Duration, err error) {
 	i := 0
 
 	// Optional sign
-	switch s[i] {
+	switch s[0] {
 	case '+':
-		i++
+		i = 1
 	case '-':
 		sign = -1
-		i++
+		i = 1
 	}
 
 	// Must start with 'P'
-	if i >= len(s) || s[i] != 'P' {
+	if i >= n || s[i] != 'P' {
 		return 0, 0, errBadPrefix
 	}
 	i++
@@ -68,23 +77,10 @@ func ParseICalDuration(s string) (days int, exact time.Duration, err error) {
 		wholeDays                  int64
 		dur                        int64 // nanoseconds
 		usedD, usedH, usedM, usedS bool
+		seenT                      bool
+		seenComponent              bool
+		seenTimeComponent          bool
 	)
-
-	// Helper to read a positive integer
-	readInt := func() (int64, error) {
-		if i >= len(s) || s[i] < '0' || s[i] > '9' {
-			return 0, errMissingUnit
-		}
-		start := i
-		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-			i++
-		}
-		v, err := strconv.ParseInt(s[start:i], 10, 64)
-		if err != nil {
-			return 0, errOverflow
-		}
-		return v, nil
-	}
 
 	// add adds v units to dur. Both are non-negative, so overflow can only be upward.
 	add := func(v int64, unit time.Duration) error {
@@ -95,41 +91,7 @@ func ParseICalDuration(s string) (days int, exact time.Duration, err error) {
 		return nil
 	}
 
-	// Special-case weeks: PnW and nothing else
-	// Detect if there's a 'W' anywhere; if present, it must be the only unit
-	if rel := strings.IndexByte(s[i:], 'W'); rel != -1 {
-		wpos := i + rel
-		// Ensure there are only digits between i and wpos, and nothing after W
-		numStart := i
-		if numStart >= wpos {
-			return 0, 0, errMissingUnit
-		}
-		for j := numStart; j < wpos; j++ {
-			if s[j] < '0' || s[j] > '9' {
-				return 0, 0, errUnexpectedChar
-			}
-		}
-		if wpos != len(s)-1 {
-			return 0, 0, errMixedWeeks
-		}
-		v, err := strconv.ParseInt(s[numStart:wpos], 10, 64)
-		if err != nil {
-			return 0, 0, errOverflow
-		}
-		if v > maxDays/7 {
-			return 0, 0, errOverflow
-		}
-		return int(sign * v * 7), 0, nil
-	}
-
-	// Otherwise parse date/time components: P[nD][T[nH][nM][nS]]
-	var (
-		seenT             bool
-		seenComponent     bool
-		seenTimeComponent bool
-	)
-
-	for i < len(s) {
+	for i < n {
 		if s[i] == 'T' {
 			if seenT {
 				return 0, 0, errDuplicateT
@@ -140,17 +102,40 @@ func ParseICalDuration(s string) (days int, exact time.Duration, err error) {
 			continue
 		}
 
-		v, err := readInt()
-		if err != nil {
-			return 0, 0, err
+		// Read an unsigned decimal integer in one pass with overflow protection.
+		if s[i]-'0' > 9 {
+			return 0, 0, errMissingUnit
 		}
-		if i >= len(s) {
+		var v int64
+		for i < n {
+			d := s[i] - '0'
+			if d > 9 {
+				break
+			}
+			if v > (math.MaxInt64-int64(d))/10 {
+				return 0, 0, errOverflow
+			}
+			v = v*10 + int64(d)
+			i++
+		}
+		if i >= n {
 			return 0, 0, errMissingUnit
 		}
 		unit := s[i]
 		i++
 
 		switch unit {
+		case 'W':
+			if inTime {
+				return 0, 0, errUnexpectedChar
+			}
+			if seenComponent || i != n {
+				return 0, 0, errMixedWeeks
+			}
+			if v > maxDays/7 {
+				return 0, 0, errOverflow
+			}
+			return int(sign * v * 7), 0, nil
 		case 'D':
 			if inTime {
 				return 0, 0, errUnexpectedChar
