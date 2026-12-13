@@ -18,6 +18,8 @@ import (
 )
 
 var (
+	//go:embed test_data/lenient/invalid_property_then_valid.ical
+	testLenientPropertyThenValidInput string
 	//go:embed test_data/lenient/invalid_holiday_feed.ical
 	testLenientHolidayFeedInput string
 	//go:embed test_data/lenient/invalid_many_problems.ical
@@ -332,4 +334,30 @@ func TestReadLenientMatchesRead(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
+}
+
+// A rejected property leaves room for a valid replacement. Once accepted,
+// even a zero value must survive subsequent duplicates.
+func TestReadLenientKeepsFirstValidProperty(t *testing.T) {
+	_, err := ical.Read(strings.NewReader(testLenientPropertyThenValidInput))
+	require.ErrorIs(t, err, icalerr.ErrUnsupportedVersion)
+
+	calendars, problems, err := ical.ReadLenient(strings.NewReader(testLenientPropertyThenValidInput))
+	require.NoError(t, err)
+	require.Len(t, calendars, 1)
+	assert.Equal(t, "2.0", calendars[0].Version)
+	require.Len(t, calendars[0].Events, 1)
+	event := calendars[0].Events[0]
+	assert.Equal(t, utcDT(2023, 12, 1, 12, 0, 0), event.Start)
+	assert.Zero(t, event.Sequence)
+	require.Len(t, event.Alarms, 1)
+	assert.Equal(t, triggerStart(-10*time.Minute), event.Alarms[0].Trigger)
+	assertProblems(t, []expectedProblem{
+		{2, "VCALENDAR", "VERSION", icalerr.ErrUnsupportedVersion},
+		{8, "VEVENT", "DTSTART", icalerr.ErrParseErrorInComponent},
+		{10, "VEVENT", "SEQUENCE", icalerr.ErrParseErrorInComponent},
+		{12, "VEVENT", "SEQUENCE", icalerr.ErrDuplicatePropertyInComponent},
+		{15, "VALARM", "TRIGGER", icalerr.ErrInvalidAlarmTrigger},
+		{18, "VEVENT", "DTSTART", icalerr.ErrDuplicatePropertyInComponent},
+	}, problems)
 }
