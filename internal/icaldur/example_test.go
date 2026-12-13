@@ -7,12 +7,12 @@ import (
 )
 
 func ExampleParseICalDuration() {
-	duration, err := icaldur.ParseICalDuration("P15DT5H0M20S")
+	days, exact, err := icaldur.ParseICalDuration("P15DT5H0M20S")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(duration.String())
-	// Output: 365h0m20s
+	fmt.Println(days, exact)
+	// Output: 15 5h0m20s
 }
 
 func ExampleParseTemporal() {

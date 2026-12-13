@@ -2,7 +2,6 @@ package ical
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -33,7 +32,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 	case model.PropDTStart:
 		return setOnceTimePropertyWithParams(&todo.DTStart, value, params, propertyName, todoLocation)
 	case model.PropDue:
-		if todo.Duration != 0 {
+		if !todo.Duration.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDue
 		}
 		return setOnceTimePropertyWithParams(&todo.Due, value, params, propertyName, todoLocation)
@@ -148,15 +147,12 @@ func validateTodo(todo *model.Todo) error {
 		return err
 	}
 
-	if todo.Duration != 0 {
+	if !todo.Duration.IsZero() {
 		if todo.DTStart.IsZero() {
 			return icalerr.ErrDurationRequiresDTStart
 		}
 		if !todo.Due.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDue
-		}
-		if todo.DTStart.IsDate() && todo.Duration%(24*time.Hour) != 0 {
-			return icalerr.ErrDateDurationMustBeDayOrWeek
 		}
 	}
 

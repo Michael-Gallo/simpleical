@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/michael-gallo/simpleical/internal/icaldur"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
 )
@@ -146,7 +145,7 @@ func parseTrigger(value string, params map[string]string) (model.Trigger, error)
 		return model.Trigger{Absolute: &dt, Related: related}, nil
 	}
 
-	dur, err := icaldur.ParseICalDuration(value)
+	dur, err := parseDuration(value)
 	if err != nil {
 		return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
 	}
@@ -187,7 +186,7 @@ func validateAlarm(alarm *model.Alarm) error {
 		return icalerr.ErrMissingAlarmTriggerProperty
 	}
 
-	hasDuration := alarm.Duration != 0
+	hasDuration := !alarm.Duration.IsZero()
 	hasRepeat := alarm.Repeat != nil
 	if hasDuration != hasRepeat {
 		return icalerr.ErrAlarmDurationRepeatCoupling

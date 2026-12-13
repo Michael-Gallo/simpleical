@@ -58,3 +58,26 @@ func ExampleDateTime_IsZero() {
 	// true
 	// false
 }
+
+func ExampleDuration_AddTo() {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		panic(err)
+	}
+	// Clocks in New York go forward an hour overnight.
+	start := time.Date(2026, 3, 7, 9, 0, 0, 0, newYork)
+	fmt.Println("P1D:  ", model.Duration{Days: 1}.AddTo(start))
+	fmt.Println("PT24H:", model.Duration{Exact: 24 * time.Hour}.AddTo(start))
+	// Output:
+	// P1D:   2026-03-08 09:00:00 -0400 EDT
+	// PT24H: 2026-03-08 10:00:00 -0400 EDT
+}
+
+func ExampleDuration_IsZero() {
+	var unset model.Duration
+	fmt.Println(unset.IsZero())
+	fmt.Println(model.Duration{Days: 1}.IsZero())
+	// Output:
+	// true
+	// false
+}

@@ -4,8 +4,6 @@
 
 package model
 
-import "time"
-
 // TextValue is a TEXT property value with common optional parameters.
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.11
 type TextValue struct {
@@ -28,10 +26,10 @@ type RelatedToValue struct {
 }
 
 // Period is an iCalendar PERIOD value: either start/end or start/duration.
-// Exactly one of End or Duration is set (Duration != 0 means start/duration form).
+// Exactly one of End or Duration is set (a non-zero Duration means start/duration form).
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.9
 type Period struct {
 	Start    DateTime
 	End      DateTime
-	Duration time.Duration
+	Duration Duration
 }

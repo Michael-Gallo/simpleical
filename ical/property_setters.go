@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/michael-gallo/simpleical/internal/icaldur"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
@@ -160,13 +159,24 @@ func setOnceUTCTimePropertyWithParams(field *model.DateTime, value string, param
 	return setOnceProperty(field, parsed, propertyName, componentType)
 }
 
+// parseDuration parses a DURATION value.
+func parseDuration(value string) (model.Duration, error) {
+	days, exact, err := icaldur.ParseICalDuration(value)
+	return model.Duration{Days: days, Exact: exact}, err
+}
+
+// isPositiveDuration reports whether d is above zero. Both parts share a sign.
+func isPositiveDuration(d model.Duration) bool {
+	return d.Days > 0 || d.Exact > 0
+}
+
 // setOncePositiveDurationProperty requires a positive duration.
-func setOncePositiveDurationProperty(field *time.Duration, value, propertyName string, componentType string) error {
-	duration, err := icaldur.ParseICalDuration(value)
+func setOncePositiveDurationProperty(field *model.Duration, value, propertyName string, componentType string) error {
+	duration, err := parseDuration(value)
 	if err != nil {
 		return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, componentType, propertyName, err)
 	}
-	if duration <= 0 {
+	if !isPositiveDuration(duration) {
 		return icalerr.ErrPositiveDurationRequired
 	}
 	return setOnceProperty(field, duration, propertyName, componentType)
@@ -313,11 +323,11 @@ func parsePeriod(value string, params map[string]string, propertyName string) (m
 	}
 
 	if strings.HasPrefix(rest, "P") || strings.HasPrefix(rest, "-P") || strings.HasPrefix(rest, "+P") {
-		dur, err := icaldur.ParseICalDuration(rest)
+		dur, err := parseDuration(rest)
 		if err != nil {
 			return model.Period{}, err
 		}
-		if dur <= 0 {
+		if !isPositiveDuration(dur) {
 			return model.Period{}, icalerr.ErrPositiveDurationRequired
 		}
 		return model.Period{Start: startDT, Duration: dur}, nil
