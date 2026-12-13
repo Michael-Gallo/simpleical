@@ -1117,3 +1117,32 @@ func TestParseByDay(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRRuleAllocations(t *testing.T) {
+	cases := []struct {
+		name      string
+		input     string
+		maxAllocs float64
+		wantErr   bool
+	}{
+		{"count", "FREQ=DAILY;INTERVAL=1;COUNT=10", 1, false},
+		{"until", "FREQ=DAILY;INTERVAL=1;UNTIL=20250928T183000Z", 1, false},
+		{"byday", "FREQ=YEARLY;BYDAY=20MO", 2, false},
+		{"lowercase byday and wkst", "freq=weekly;byday=mo,tu;wkst=su", 2, false},
+		{"invalid missing freq", "INTERVAL=1;COUNT=10", 0, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			allocs := testing.AllocsPerRun(100, func() {
+				_, err := ParseRRule(tc.input)
+				if tc.wantErr && err == nil {
+					panic("expected error")
+				}
+				if !tc.wantErr && err != nil {
+					panic(err)
+				}
+			})
+			assert.LessOrEqual(t, allocs, tc.maxAllocs)
+		})
+	}
+}

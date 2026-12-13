@@ -72,3 +72,16 @@ func TestDateTimeResolveErrors(t *testing.T) {
 		require.ErrorContains(t, err, tzid)
 	}
 }
+
+func TestDateTimeResolveCachedZeroAllocs(t *testing.T) {
+	dt := model.NewLocalTZDateTime(time.Date(2025, 1, 15, 9, 0, 0, 0, time.UTC), "America/New_York")
+	_, err := dt.Resolve(nil)
+	require.NoError(t, err)
+
+	allocs := testing.AllocsPerRun(100, func() {
+		if _, err := dt.Resolve(nil); err != nil {
+			panic(err)
+		}
+	})
+	assert.Zero(t, allocs)
+}

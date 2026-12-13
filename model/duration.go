@@ -31,7 +31,9 @@ func (d Duration) IsZero() bool {
 func (d Duration) AddTo(t time.Time) time.Time {
 	// Without days t must stay as it is: it may be the second of two repeated times.
 	if d.Days != 0 {
-		civil := time.Date(t.Year(), t.Month(), t.Day()+d.Days, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+		year, month, day := t.Date()
+		hour, minute, second := t.Clock()
+		civil := time.Date(year, month, day+d.Days, hour, minute, second, t.Nanosecond(), time.UTC)
 		t = inLocation(civil, t.Location())
 	}
 	return t.Add(d.Exact)

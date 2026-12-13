@@ -7,6 +7,8 @@ package model
 import (
 	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -87,16 +89,73 @@ func (d DateTime) Resolve(floating *time.Location) (time.Time, error) {
 	return time.Time{}, errUnsetDateTime
 }
 
+// maxCachedTimeZones caps tzCache entries so even custom zoneinfo trees with
+// many symlinks cannot grow the cache without bound.
+const maxCachedTimeZones = 1024
+
+// tzCache caches successfully loaded canonical IANA locations so repeated
+// Resolve calls do not re-read tzdata from disk. Unknown TZIDs and non-canonical
+// path spellings are never cached.
+var (
+	tzCache     sync.Map
+	tzCacheSize atomic.Int32
+)
+
+// isCanonicalTZID reports whether tzid is a clean relative zone path with no
+// leading/trailing slash, empty segments ("//"), backslashes, or "."/".."
+// segments. Go's time.LoadLocation accepts alternate Unix path spellings such
+// as "America/./New_York" or "America//New_York"; skipping cache storage for
+// those prevents untrusted inputs from filling tzCache with redundant keys.
+func isCanonicalTZID(tzid string) bool {
+	if tzid == "" || tzid[0] == '/' || tzid[len(tzid)-1] == '/' {
+		return false
+	}
+	segStart := 0
+	for i := 0; i <= len(tzid); i++ {
+		if i < len(tzid) {
+			if tzid[i] == '\\' {
+				return false
+			}
+			if tzid[i] != '/' {
+				continue
+			}
+		}
+		seg := tzid[segStart:i]
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		segStart = i + 1
+	}
+	return true
+}
+
 // loadTZID loads the location a TZID names. TZIDs are untrusted, so names that
 // mean the host's zone, or that Go reads as UTC, count as unknown.
 func loadTZID(tzid string) (*time.Location, error) {
 	switch tzid {
 	case "", "Local", "localtime":
 		return nil, fmt.Errorf("%w: TZID %q", ErrUnknownTimeZone, tzid)
+	case "UTC":
+		return time.UTC, nil
+	}
+	cacheable := isCanonicalTZID(tzid)
+	if cacheable {
+		if cached, ok := tzCache.Load(tzid); ok {
+			return cached.(*time.Location), nil
+		}
 	}
 	loc, err := time.LoadLocation(tzid)
 	if err != nil {
 		return nil, fmt.Errorf("%w: TZID %q", ErrUnknownTimeZone, tzid)
+	}
+	if cacheable && tzCacheSize.Load() < maxCachedTimeZones {
+		if tzCacheSize.Add(1) <= maxCachedTimeZones {
+			if _, loaded := tzCache.LoadOrStore(tzid, loc); loaded {
+				tzCacheSize.Add(-1)
+			}
+		} else {
+			tzCacheSize.Add(-1)
+		}
 	}
 	return loc, nil
 }
@@ -104,13 +163,29 @@ func loadTZID(tzid string) (*time.Location, error) {
 // inLocation reads the civil fields of t as local time in loc. It exists because
 // time.Date does not say which offset it picks for a repeated or skipped time.
 func inLocation(t time.Time, loc *time.Location) time.Time {
-	civil := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
-	local := time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), loc)
+	if loc == time.UTC && t.Location() == time.UTC {
+		return t.Round(0)
+	}
+	year, month, day := t.Date()
+	hour, minute, second := t.Clock()
+	nsec := t.Nanosecond()
+	local := time.Date(year, month, day, hour, minute, second, nsec, loc)
+	if loc == time.UTC {
+		return local
+	}
 
 	// A change from offset a to b repeats or skips the civil times between
 	// change+a and change+b, so see if civil falls there for either change that
 	// bounds local.
 	start, end := local.ZoneBounds()
+	if start.IsZero() && end.IsZero() {
+		return local
+	}
+
+	civil := t.Round(0)
+	if t.Location() != time.UTC {
+		civil = time.Date(year, month, day, hour, minute, second, nsec, time.UTC)
+	}
 	for _, change := range [...]time.Time{start, end} {
 		if change.IsZero() {
 			continue
@@ -137,19 +212,24 @@ func NewUTCDateTime(t time.Time) DateTime {
 
 // NewFloatingDateTime builds a floating DATE-TIME from a time.Time.
 func NewFloatingDateTime(t time.Time) DateTime {
-	return DateTime{Form: DateTimeFormFloating, Time: time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)}
+	year, month, day := t.Date()
+	hour, minute, second := t.Clock()
+	return DateTime{Form: DateTimeFormFloating, Time: time.Date(year, month, day, hour, minute, second, t.Nanosecond(), time.UTC)}
 }
 
 // NewDate builds a DATE value from a time.Time (date portion only).
 func NewDate(t time.Time) DateTime {
-	return DateTime{Form: DateTimeFormDate, Time: time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)}
+	year, month, day := t.Date()
+	return DateTime{Form: DateTimeFormDate, Time: time.Date(year, month, day, 0, 0, 0, 0, time.UTC)}
 }
 
 // NewLocalTZDateTime builds a local-with-TZID DATE-TIME.
 func NewLocalTZDateTime(t time.Time, tzid string) DateTime {
+	year, month, day := t.Date()
+	hour, minute, second := t.Clock()
 	return DateTime{
 		Form: DateTimeFormLocalTZ,
-		Time: time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC),
+		Time: time.Date(year, month, day, hour, minute, second, t.Nanosecond(), time.UTC),
 		TZID: tzid,
 	}
 }
