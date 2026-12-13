@@ -58,6 +58,9 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 		if hasExtensionProperty(alarm.IANAProp, propertyName) {
 			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, alarmLocation)
 		}
+		fallthrough
+	case model.PropRelatedTo:
+		// RFC 9074 section 5 also permits repeated RELATED-TO properties.
 		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, propertyName, value, params)
 	default:
 		if isRFCDefinedProperty(propertyName) {
@@ -68,91 +71,31 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 	return nil
 }
 
-// isRFCDefinedProperty reports whether name is a property defined by RFC 5545.
-// Such names must not be accepted as iana-prop inside VALARM unless the alarm
-// productions list them. UID and RELATED-TO are left out because RFC 9074
-// (sections 4 and 5) allows them in VALARM; RELATED-TO may repeat.
-func isRFCDefinedProperty(name string) bool {
-	switch name {
-	case model.PropAction,
-		model.PropAttach,
-		model.PropAttendee,
-		model.PropCategories,
-		model.PropClass,
-		model.PropComment,
-		model.PropCompleted,
-		model.PropContact,
-		model.PropCreated,
-		model.PropDescription,
-		model.PropDTEnd,
-		model.PropDTStamp,
-		model.PropDTStart,
-		model.PropDue,
-		model.PropDuration,
-		model.PropExDate,
-		model.PropFreeBusy,
-		model.PropGeo,
-		model.PropLastModified,
-		model.PropLocation,
-		model.PropOrganizer,
-		model.PropPercentComplete,
-		model.PropPriority,
-		model.PropRDate,
-		model.PropRecurrenceID,
-		model.PropRepeat,
-		model.PropRequestStatus,
-		model.PropResources,
-		model.PropRRule,
-		model.PropSequence,
-		model.PropStatus,
-		model.PropSummary,
-		model.PropTransp,
-		model.PropTrigger,
-		model.PropTZID,
-		model.PropTZName,
-		model.PropTZOffsetFrom,
-		model.PropTZOffsetTo,
-		model.PropTZURL,
-		model.PropURL,
-		model.PropCalscale,
-		model.PropMethod,
-		model.PropProdID,
-		model.PropVersion:
-		return true
-	default:
-		return false
-	}
-}
-
-// parseTrigger parses a TRIGGER as absolute UTC DATE-TIME or relative DURATION.
-// RELATED is only valid for duration triggers; absolute triggers reject non-default RELATED.
+// parseTrigger defaults to DURATION. Absolute triggers require VALUE=DATE-TIME
+// and cannot specify RELATED, including an explicit START (RFC 5545 3.8.6.3).
 func parseTrigger(value string, params map[string]string) (model.Trigger, error) {
-	related := model.TriggerRelatedStart
-	if raw := params[model.ParamRelated]; raw != "" {
-		switch model.TriggerRelated(strings.ToUpper(raw)) {
-		case model.TriggerRelatedStart:
-			related = model.TriggerRelatedStart
-		case model.TriggerRelatedEnd:
-			related = model.TriggerRelatedEnd
-		default:
-			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
-		}
-	}
-
-	valueType := strings.ToUpper(params[model.ParamValue])
-	asDateTime := valueType == "DATE-TIME" || (valueType != "DURATION" && triggerLooksLikeDateTime(value))
-	if asDateTime {
-		// RELATED is only valid for duration triggers (default START).
-		if related != model.TriggerRelatedStart {
+	kind, explicit := params[model.ParamValue]
+	raw, hasRelated := params[model.ParamRelated]
+	if strings.EqualFold(kind, "DATE-TIME") {
+		if hasRelated {
 			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
 		}
 		dt, err := parseUTCDateTimeValue(value, params, model.PropTrigger)
 		if err != nil {
 			return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
 		}
-		return model.Trigger{Absolute: &dt, Related: related}, nil
+		return model.Trigger{Absolute: &dt, Related: model.TriggerRelatedStart}, nil
 	}
-
+	if explicit && !strings.EqualFold(kind, "DURATION") {
+		return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
+	}
+	related := model.TriggerRelatedStart
+	if hasRelated {
+		related = model.TriggerRelated(strings.ToUpper(raw))
+		if related != model.TriggerRelatedStart && related != model.TriggerRelatedEnd {
+			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
+		}
+	}
 	dur, err := parseDuration(value)
 	if err != nil {
 		return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
@@ -160,21 +103,23 @@ func parseTrigger(value string, params map[string]string) (model.Trigger, error)
 	return model.Trigger{Duration: &dur, Related: related}, nil
 }
 
-// triggerLooksLikeDateTime reports whether value looks like a DATE-TIME rather than a DURATION.
-func triggerLooksLikeDateTime(value string) bool {
-	if value == "" {
-		return false
-	}
-	s := value
-	if s[0] == '+' || s[0] == '-' {
-		if len(s) > 1 && (s[1] == 'P' || s[1] == 'p') {
-			return false
+// validateAlarmAnchors checks relative triggers once the parent is complete.
+// An explicit DTEND or DUE and a start plus duration both define an end.
+func validateAlarmAnchors(alarms []model.Alarm, start, end model.DateTime, duration model.Duration) error {
+	for i := range alarms {
+		trigger := alarms[i].Trigger
+		if trigger.Duration == nil {
+			continue
+		}
+		if trigger.Related == model.TriggerRelatedEnd {
+			if end.IsZero() && (start.IsZero() || duration.IsZero()) {
+				return fmt.Errorf("%w: END requires DTEND, DUE or DTSTART with DURATION", icalerr.ErrInvalidAlarmTrigger)
+			}
+		} else if start.IsZero() {
+			return fmt.Errorf("%w: START requires DTSTART", icalerr.ErrInvalidAlarmTrigger)
 		}
 	}
-	if s[0] == 'P' || s[0] == 'p' {
-		return false
-	}
-	return true
+	return nil
 }
 
 // validateAlarm ensures that all required values are present for an alarm.

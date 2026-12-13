@@ -115,7 +115,8 @@ type RRule struct {
 	// BySetPos (by set position) is the position of the last BY- component to use.
 	// eg: if FREQ=WEEKLY, BYDAY=TU,WE,TH and BySetPos=1, then the event will happen on the first Tuesday, Wednesday, or Thursday of the week
 	BySetPos []int
-	// WKST (Week Start) is the first day of the work week. If not set, it defaults to Monday.
+	// WKST is the first day of the work week. An empty value means WKST was omitted.
+	// In that case the RFC default is Monday.
 	WKST Weekday
 }
 

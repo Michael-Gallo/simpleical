@@ -40,7 +40,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 	case model.PropLocation:
 		return setOnceTextProperty(&event.Location, value, params, propertyName, eventLocation)
 	case model.PropUID:
-		return setOnceProperty(&event.UID, value, propertyName, eventLocation)
+		return setOnceUID(&event.UID, value, eventLocation)
 	case model.PropClass:
 		class, err := parseClass(value)
 		if err != nil {
@@ -131,7 +131,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 	case model.PropRDate:
 		return appendRDateProperty(&event.Rdate, value, params, propertyName, eventLocation)
 	default:
-		appendExtensionProperty(&event.XProp, &event.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&event.XProp, &event.IANAProp, propertyName, value, params)
 	}
 	return nil
 }
@@ -189,5 +189,11 @@ func validateEvent(event *model.Event, method string) error {
 	if err := validateStartEnd(event.Start, event.End); err != nil {
 		return err
 	}
-	return validateUntil(event.RRule, event.Start.Form)
+	if err := validateRecurrence(event.RRule, event.Start.Form); err != nil {
+		return err
+	}
+	if len(event.Alarms) != 0 {
+		return validateAlarmAnchors(event.Alarms, event.Start, event.End, event.Duration)
+	}
+	return nil
 }

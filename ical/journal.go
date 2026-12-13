@@ -16,7 +16,7 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 	case model.PropDTStamp:
 		return setOnceUTCTimePropertyWithParams(&journal.DTStamp, value, params, propertyName, journalLocation)
 	case model.PropUID:
-		return setOnceProperty(&journal.UID, value, propertyName, journalLocation)
+		return setOnceUID(&journal.UID, value, journalLocation)
 	case model.PropClass:
 		class, err := parseClass(value)
 		if err != nil {
@@ -96,7 +96,7 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 	case model.PropRequestStatus:
 		journal.RequestStatus = append(journal.RequestStatus, value)
 	default:
-		appendExtensionProperty(&journal.XProp, &journal.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&journal.XProp, &journal.IANAProp, propertyName, value, params)
 	}
 	return nil
 }
@@ -109,8 +109,5 @@ func validateJournal(journal *model.Journal) error {
 	if journal.DTStamp.IsZero() {
 		return icalerr.ErrMissingJournalDTStampProperty
 	}
-	if err := validateUntil(journal.RRule, journal.DTStart.Form); err != nil {
-		return err
-	}
-	return nil
+	return validateRecurrence(journal.RRule, journal.DTStart.Form)
 }

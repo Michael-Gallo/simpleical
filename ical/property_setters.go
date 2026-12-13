@@ -21,6 +21,15 @@ func setOnceProperty[T comparable](field *T, value T, propertyName string, compo
 	return nil
 }
 
+// setOnceUID decodes the same TEXT escapes as RELATED-TO before storing a UID.
+func setOnceUID(field *string, value, componentType string) error {
+	uid, err := unescapeText(value)
+	if err != nil {
+		return err
+	}
+	return setOnceProperty(field, uid, model.PropUID, componentType)
+}
+
 // parseInteger parses an INTEGER value (RFC 5545 section 3.3.8): an optional sign
 // followed by digits, from -2147483648 to 2147483647.
 func parseInteger(value, propertyName string, componentType string) (int, error) {
@@ -95,22 +104,23 @@ func dateValueAllowed(propertyName string) bool {
 	}
 }
 
-// timeValueType returns the VALUE parameter for date-capable properties, else "".
-func timeValueType(propertyName string, params map[string]string) string {
-	if !dateValueAllowed(propertyName) {
-		return ""
+// parseDateTimeValue accepts DATE only where the property explicitly permits it.
+func parseDateTimeValue(value string, params map[string]string, propertyName string) (model.DateTime, error) {
+	valueType, explicit := params[model.ParamValue]
+	if explicit && !strings.EqualFold(valueType, "DATE-TIME") &&
+		(!dateValueAllowed(propertyName) || !strings.EqualFold(valueType, "DATE")) {
+		return model.DateTime{}, fmt.Errorf("%w: VALUE=%q on %s", icalerr.ErrInvalidPropertyLine, valueType, propertyName)
 	}
-	return params[model.ParamValue]
+	return parseTemporalWithTZID(value, valueType, params[model.ParamTZID])
 }
 
-// parseDateTimeValue parses a DATE or DATE-TIME value and applies TZID when present.
-func parseDateTimeValue(value string, params map[string]string, propertyName string) (model.DateTime, error) {
-	valueType := timeValueType(propertyName, params)
+// parseTemporalWithTZID applies TZID to a date or a DATE-TIME, including a
+// PERIOD endpoint whose enclosing VALUE parameter describes the whole period.
+func parseTemporalWithTZID(value, valueType, tzid string) (model.DateTime, error) {
 	temporal, err := icaldur.ParseTemporal(value, valueType)
 	if err != nil {
 		return model.DateTime{}, err
 	}
-	tzid := params[model.ParamTZID]
 	if tzid != "" && (temporal.Form == icaldur.FormUTC || temporal.Form == icaldur.FormDate) {
 		// RFC 5545 3.2.19: TZID MUST NOT be applied to DATE or UTC DATE-TIME.
 		return model.DateTime{}, icaldur.ErrTZIDWithUTC
@@ -322,7 +332,11 @@ func parsePeriod(value string, params map[string]string, propertyName string) (m
 	}
 	// Both endpoints are DATE-TIME and share the property's TZID, so they are
 	// resolved the same way any other DATE-TIME on this property would be.
-	startDT, err := parseDateTimeValue(startStr, params, propertyName)
+	if kind, ok := params[model.ParamValue]; ok && !strings.EqualFold(kind, "PERIOD") {
+		return model.Period{}, fmt.Errorf("%w: VALUE=%q on %s", icalerr.ErrInvalidPropertyLine, kind, propertyName)
+	}
+	tzid := params[model.ParamTZID]
+	startDT, err := parseTemporalWithTZID(startStr, "", tzid)
 	if err != nil {
 		return model.Period{}, err
 	}
@@ -337,7 +351,7 @@ func parsePeriod(value string, params map[string]string, propertyName string) (m
 		}
 		return model.Period{Start: startDT, Duration: dur}, nil
 	}
-	endDT, err := parseDateTimeValue(rest, params, propertyName)
+	endDT, err := parseTemporalWithTZID(rest, "", tzid)
 	if err != nil {
 		return model.Period{}, err
 	}

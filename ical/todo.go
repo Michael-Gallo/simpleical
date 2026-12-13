@@ -16,7 +16,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 	case model.PropDTStamp:
 		return setOnceUTCTimePropertyWithParams(&todo.DTStamp, value, params, propertyName, todoLocation)
 	case model.PropUID:
-		return setOnceProperty(&todo.UID, value, propertyName, todoLocation)
+		return setOnceUID(&todo.UID, value, todoLocation)
 	case model.PropClass:
 		class, err := parseClass(value)
 		if err != nil {
@@ -128,7 +128,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 	case model.PropRDate:
 		return appendRDateProperty(&todo.Rdate, value, params, propertyName, todoLocation)
 	default:
-		appendExtensionProperty(&todo.XProp, &todo.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&todo.XProp, &todo.IANAProp, propertyName, value, params)
 	}
 	return nil
 }
@@ -144,7 +144,7 @@ func validateTodo(todo *model.Todo) error {
 	if todo.DTStamp.IsZero() {
 		return icalerr.ErrMissingTodoDTStampProperty
 	}
-	if err := validateUntil(todo.RRule, todo.DTStart.Form); err != nil {
+	if err := validateRecurrence(todo.RRule, todo.DTStart.Form); err != nil {
 		return err
 	}
 
@@ -157,5 +157,11 @@ func validateTodo(todo *model.Todo) error {
 		}
 	}
 
-	return validateStartEnd(todo.DTStart, todo.Due)
+	if err := validateStartEnd(todo.DTStart, todo.Due); err != nil {
+		return err
+	}
+	if len(todo.Alarms) != 0 {
+		return validateAlarmAnchors(todo.Alarms, todo.DTStart, todo.Due, todo.Duration)
+	}
+	return nil
 }

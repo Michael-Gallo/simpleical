@@ -34,7 +34,9 @@ var (
 	ErrInvalidOrganizer          = errors.New("invalid organizer property")
 	ErrInvalidAttendee           = errors.New("invalid attendee property")
 	ErrInvalidRRule              = errors.New("invalid rrule property")
+	ErrRRuleRequiresDTStart      = errors.New("RRULE requires DTSTART")
 	ErrUntilDTStartMismatch      = errors.New("RRULE UNTIL does not have the form (DATE, floating or UTC) that its DTSTART requires")
+	ErrPropertyNotAllowed        = errors.New("property not allowed in this component")
 	ErrPropertyWhenNotInCalendar = errors.New("property found when not in a calendar")
 )
 

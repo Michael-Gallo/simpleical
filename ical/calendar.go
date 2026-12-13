@@ -25,8 +25,7 @@ func parseCalendarProperty(propertyName string, value string, params map[string]
 	case model.PropMethod:
 		return setOnceProperty(&calendar.Method, value, propertyName, "VCALENDAR")
 	default:
-		appendExtensionProperty(&calendar.XProp, &calendar.IANAProp, propertyName, value, params)
-		return nil
+		return parseExtensionProperty(&calendar.XProp, &calendar.IANAProp, propertyName, value, params)
 	}
 }
 
