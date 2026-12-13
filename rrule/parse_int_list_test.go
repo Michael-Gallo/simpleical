@@ -100,7 +100,7 @@ func TestParseIntList(t *testing.T) {
 
 		for _, test := range tests {
 			t.Run(test.name, func(t *testing.T) {
-				got, err := parseIntList(test.input, 1, 53, signed, errInvalidWeekno)
+				got, err := parseIntList(test.input, 1, 53, 2, signed, errInvalidWeekno)
 				if test.expectError != nil {
 					require.Error(t, err)
 					require.ErrorContains(t, err, test.expectError.Error())
@@ -160,7 +160,7 @@ func TestParseIntList(t *testing.T) {
 
 		for _, test := range tests {
 			t.Run(test.name, func(t *testing.T) {
-				got, err := parseIntList(test.input, 1, 366, signed, errInvalidBySetPos)
+				got, err := parseIntList(test.input, 1, 366, 3, signed, errInvalidBySetPos)
 				if test.expectError != nil {
 					require.Error(t, err)
 					require.ErrorContains(t, err, test.expectError.Error())
@@ -176,12 +176,12 @@ func TestParseIntList(t *testing.T) {
 }
 
 func TestParseUnsignedIntList(t *testing.T) {
-	got, err := parseIntList("0,15,59", 0, 59, unsigned, errInvalidByMinute)
+	got, err := parseIntList("0,15,59", 0, 59, 2, unsigned, errInvalidByMinute)
 	require.NoError(t, err)
 	assert.Equal(t, []int{0, 15, 59}, got)
 
 	for _, input := range []string{"15,", "-1", "+1", ""} {
-		_, err := parseIntList(input, 0, 59, unsigned, errInvalidByMinute)
+		_, err := parseIntList(input, 0, 59, 2, unsigned, errInvalidByMinute)
 		require.ErrorIs(t, err, strconv.ErrSyntax, input)
 	}
 }

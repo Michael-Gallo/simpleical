@@ -143,7 +143,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, fmt.Errorf("%w: %s", errInvalidFrequency, value)
 			}
 		case "INTERVAL":
-			interval, err := strconv.Atoi(value)
+			interval, err := parseDigits(value)
 			if err != nil {
 				return nil, err
 			}
@@ -151,7 +151,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "COUNT":
-			count, err := strconv.Atoi(value)
+			count, err := parseDigits(value)
 			if err != nil {
 				return nil, err
 			}
@@ -180,7 +180,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYMONTH":
-			byMonth, err := parseIntList(value, 1, 12, unsigned, errInvalidByMonth)
+			byMonth, err := parseIntList(value, 1, 12, 2, unsigned, errInvalidByMonth)
 			if err != nil {
 				return nil, err
 			}
@@ -188,7 +188,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYMONTHDAY":
-			byMonthDay, err := parseIntList(value, 1, 31, signed, errInvalidByMonthDay)
+			byMonthDay, err := parseIntList(value, 1, 31, 2, signed, errInvalidByMonthDay)
 			if err != nil {
 				return nil, err
 			}
@@ -196,7 +196,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYYEARDAY":
-			byYearDay, err := parseIntList(value, 1, 366, signed, errInvalidByYearDay)
+			byYearDay, err := parseIntList(value, 1, 366, 3, signed, errInvalidByYearDay)
 			if err != nil {
 				return nil, err
 			}
@@ -212,7 +212,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYWEEKNO":
-			weekNumbers, err := parseIntList(value, 1, 53, signed, errInvalidWeekno)
+			weekNumbers, err := parseIntList(value, 1, 53, 2, signed, errInvalidWeekno)
 			if err != nil {
 				return nil, err
 			}
@@ -220,7 +220,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYSETPOS":
-			bySetPos, err := parseIntList(value, 1, 366, signed, errInvalidBySetPos)
+			bySetPos, err := parseIntList(value, 1, 366, 3, signed, errInvalidBySetPos)
 			if err != nil {
 				return nil, err
 			}
@@ -228,7 +228,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYMINUTE":
-			byMinute, err := parseIntList(value, 0, 59, unsigned, errInvalidByMinute)
+			byMinute, err := parseIntList(value, 0, 59, 2, unsigned, errInvalidByMinute)
 			if err != nil {
 				return nil, err
 			}
@@ -236,7 +236,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYHOUR":
-			byHour, err := parseIntList(value, 0, 23, unsigned, errInvalidByHour)
+			byHour, err := parseIntList(value, 0, 23, 2, unsigned, errInvalidByHour)
 			if err != nil {
 				return nil, err
 			}
@@ -244,7 +244,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYSECOND":
-			bySecond, err := parseIntList(value, 0, 60, unsigned, errInvalidBySecond)
+			bySecond, err := parseIntList(value, 0, 60, 2, unsigned, errInvalidBySecond)
 			if err != nil {
 				return nil, err
 			}
@@ -395,9 +395,29 @@ const (
 	signed   = true
 )
 
+// parseDigits parses COUNT and INTERVAL, which RFC 5545 3.3.10 defines as 1*DIGIT:
+// unlike strconv.Atoi, it rejects a sign.
+func parseDigits(value string) (int, error) {
+	if value == "" || !isAllDigits(value) {
+		return 0, strconv.ErrSyntax
+	}
+	return strconv.Atoi(value)
+}
+
+// isAllDigits reports whether value contains only ASCII digits.
+func isAllDigits(value string) bool {
+	for i := range len(value) {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // parseIntList parses a comma-separated BY* list whose values must have a magnitude
-// in [minVal, maxVal]. It makes a single pass to avoid strings.Split and strconv.
-func parseIntList(value string, minVal, maxVal int, allowSign bool, outOfRange error) ([]int, error) {
+// in [minVal, maxVal] and at most maxDigits digits, as the RFC 5545 3.3.10 grammar
+// requires. It makes a single pass to avoid strings.Split and strconv.
+func parseIntList(value string, minVal, maxVal, maxDigits int, allowSign bool, outOfRange error) ([]int, error) {
 	parsed := make([]int, 0, 4)
 	i := 0
 	for {
@@ -417,7 +437,7 @@ func parseIntList(value string, minVal, maxVal int, allowSign bool, outOfRange e
 			}
 			i++
 		}
-		if i == start {
+		if i == start || i-start > maxDigits {
 			return nil, strconv.ErrSyntax
 		}
 		if n < minVal {
