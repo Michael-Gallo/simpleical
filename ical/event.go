@@ -40,7 +40,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 	case model.PropLocation:
 		return setOnceTextProperty(&event.Location, value, params, propertyName, eventLocation)
 	case model.PropUID:
-		return setOnceProperty(&event.UID, value, propertyName, eventLocation)
+		return setOnceUID(&event.UID, value, eventLocation)
 	case model.PropClass:
 		class, err := parseClass(value)
 		if err != nil {

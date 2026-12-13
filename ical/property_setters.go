@@ -21,6 +21,15 @@ func setOnceProperty[T comparable](field *T, value T, propertyName string, compo
 	return nil
 }
 
+// setOnceUID decodes the same TEXT escapes as RELATED-TO before storing a UID.
+func setOnceUID(field *string, value, componentType string) error {
+	uid, err := unescapeText(value)
+	if err != nil {
+		return err
+	}
+	return setOnceProperty(field, uid, model.PropUID, componentType)
+}
+
 // parseInteger parses an INTEGER value (RFC 5545 section 3.3.8): an optional sign
 // followed by digits, from -2147483648 to 2147483647.
 func parseInteger(value, propertyName string, componentType string) (int, error) {

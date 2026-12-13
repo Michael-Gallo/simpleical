@@ -35,6 +35,11 @@ var (
 	testGapDisplayAlarmWithAttachInput string
 	//go:embed test_data/spec_gaps/invalid_tzid_on_date_value.ical
 	testGapTZIDOnDateValueInput string
+	//go:embed test_data/spec_gaps/valid_escaped_uid.ical
+	testGapValidEscapedUIDInput string
+
+	//go:embed test_data/spec_gaps/invalid_uid_escape.ical
+	testGapInvalidUIDEscapeInput string
 )
 
 func TestClassAcceptsXName(t *testing.T) {
@@ -89,4 +94,20 @@ func TestAttachRejectedOnDisplayAlarm(t *testing.T) {
 func TestTZIDRejectedOnDateValue(t *testing.T) {
 	_, err := ical.ReadSingle(strings.NewReader(testGapTZIDOnDateValueInput))
 	require.ErrorIs(t, err, icaldur.ErrTZIDWithUTC)
+}
+
+// UID and RELATED-TO refer to the same identifier using TEXT (3.8.4.5 and 3.8.4.7).
+func TestEscapedUID(t *testing.T) {
+	cal, err := ical.ReadSingle(strings.NewReader(testGapValidEscapedUIDInput))
+	require.NoError(t, err)
+	require.Len(t, cal.Events, 2)
+	require.Len(t, cal.Events[1].Related, 1)
+	assert.Equal(t, "vevent,id@example.com", cal.Events[0].UID)
+	assert.Equal(t, cal.Events[0].UID, cal.Events[1].Related[0].Value)
+	assert.Equal(t, "vtodo,id@example.com", cal.Todos[0].UID)
+	assert.Equal(t, "vjournal,id@example.com", cal.Journals[0].UID)
+	assert.Equal(t, "vfreebusy,id@example.com", cal.FreeBusys[0].UID)
+
+	_, err = ical.ReadSingle(strings.NewReader(testGapInvalidUIDEscapeInput))
+	require.ErrorIs(t, err, icalerr.ErrInvalidTextEscape)
 }

@@ -16,7 +16,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 	case model.PropDTStamp:
 		return setOnceUTCTimePropertyWithParams(&todo.DTStamp, value, params, propertyName, todoLocation)
 	case model.PropUID:
-		return setOnceProperty(&todo.UID, value, propertyName, todoLocation)
+		return setOnceUID(&todo.UID, value, todoLocation)
 	case model.PropClass:
 		class, err := parseClass(value)
 		if err != nil {

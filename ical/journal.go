@@ -16,7 +16,7 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 	case model.PropDTStamp:
 		return setOnceUTCTimePropertyWithParams(&journal.DTStamp, value, params, propertyName, journalLocation)
 	case model.PropUID:
-		return setOnceProperty(&journal.UID, value, propertyName, journalLocation)
+		return setOnceUID(&journal.UID, value, journalLocation)
 	case model.PropClass:
 		class, err := parseClass(value)
 		if err != nil {
