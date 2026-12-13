@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/michael-gallo/simpleical/ical"
@@ -360,4 +361,14 @@ func TestReadLenientKeepsFirstValidProperty(t *testing.T) {
 		{15, "VALARM", "TRIGGER", icalerr.ErrInvalidAlarmTrigger},
 		{18, "VEVENT", "DTSTART", icalerr.ErrDuplicatePropertyInComponent},
 	}, problems)
+}
+
+func TestReadLenientOneByteStreamingEmptyLineInFold(t *testing.T) {
+	wantCals, wantProblems, err := ical.ReadLenient(strings.NewReader(testLenientEmptyLineInFoldInput))
+	require.NoError(t, err)
+
+	gotCals, gotProblems, err := ical.ReadLenient(iotest.OneByteReader(strings.NewReader(testLenientEmptyLineInFoldInput)))
+	require.NoError(t, err)
+	assert.Equal(t, wantCals, gotCals)
+	assert.Equal(t, wantProblems, gotProblems)
 }

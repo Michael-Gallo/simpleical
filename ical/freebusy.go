@@ -1,8 +1,8 @@
 package ical
 
 import (
-	"fmt"
-	"strings"
+	"bytes"
+	"slices"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -11,54 +11,56 @@ import (
 const freeBusyLocation = "FreeBusy"
 
 // parseFreeBusyProperty parses a single property line and adds it to the provided freebusy.
-func parseFreeBusyProperty(propertyName string, value string, params map[string]string, freeBusy *model.FreeBusy) error {
-	switch propertyName {
-	case model.PropDTStamp:
-		return setOnceUTCTimePropertyWithParams(&freeBusy.DTStamp, value, params, propertyName, freeBusyLocation)
-	case model.PropUID:
-		return setOnceUID(&freeBusy.UID, value, freeBusyLocation)
-	case model.PropContact:
-		return setOnceTextProperty(&freeBusy.Contact, value, params, propertyName, freeBusyLocation)
-	case model.PropDTStart:
-		return setOnceTimePropertyWithParams(&freeBusy.DTStart, value, params, propertyName, freeBusyLocation)
-	case model.PropDTEnd:
-		return setOnceTimePropertyWithParams(&freeBusy.DTEnd, value, params, propertyName, freeBusyLocation)
-	case model.PropOrganizer:
-		organizer, err := parseOrganizer(value, params)
+func (p *parser) parseFreeBusyProperty(id propID, propertyName string, value []byte, params paramList, freeBusy *model.FreeBusy) error {
+	switch id { //nolint:exhaustive // freebusy handles its RFC 5545 properties; others delegate to parseExtensionProperty
+	case propDTStamp:
+		return setOnceUTCTimeBytes(&freeBusy.DTStamp, value, params, id, propertyName, freeBusyLocation)
+	case propUID:
+		return setOnceUIDBytes(&freeBusy.UID, value, freeBusyLocation)
+	case propContact:
+		return setOnceTextBytes(&freeBusy.Contact, value, params, propertyName, freeBusyLocation)
+	case propDTStart:
+		return setOnceTimeBytes(&freeBusy.DTStart, value, params, id, propertyName, freeBusyLocation, &p.sawLocalTZ)
+	case propDTEnd:
+		return setOnceTimeBytes(&freeBusy.DTEnd, value, params, id, propertyName, freeBusyLocation, &p.sawLocalTZ)
+	case propOrganizer:
+		organizer, err := parseOrganizerBytes(value, params)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&freeBusy.Organizer, organizer, propertyName, freeBusyLocation)
-	case model.PropURL:
-		return setOnceProperty(&freeBusy.URL, value, propertyName, freeBusyLocation)
+	case propURL:
+		return setOnceProperty(&freeBusy.URL, string(value), propertyName, freeBusyLocation)
 
 	// Repeatable properties
-	case model.PropAttendee:
-		attendee, err := parseAttendee(value, params)
+	case propAttendee:
+		attendee, err := parseAttendeeBytes(value, params)
 		if err != nil {
 			return err
 		}
-		freeBusy.Attendees = append(freeBusy.Attendees, *attendee)
-	case model.PropComment:
-		return appendTextProperty(&freeBusy.Comment, value, params)
-	case model.PropFreeBusy:
+		freeBusy.Attendees = append(freeBusy.Attendees, attendee)
+	case propComment:
+		return appendTextBytes(&freeBusy.Comment, value, params)
+	case propFreeBusy:
 		fbType := model.FreeBusyStatusBusy
-		if raw := params[model.ParamFBType]; raw != "" {
+		if raw := params.value(model.ParamFBType); raw != "" {
 			parsed, err := parseFreeBusyStatus(raw)
 			if err != nil {
 				return err
 			}
 			fbType = parsed
 		}
-		periods := freeBusy.FreeBusy // set only once every value is known to be valid
-		for part := range strings.SplitSeq(value, ",") {
-			period, err := parsePeriod(part, params, propertyName)
+		periods := slices.Grow(freeBusy.FreeBusy, bytes.Count(value, []byte{','})+1) // set only once every value is valid
+		rest := value
+		for {
+			part, after, more := bytes.Cut(rest, []byte{','})
+			period, err := parsePeriodBytes(part, params, propertyName, &p.sawLocalTZ)
 			if err != nil {
-				return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, freeBusyLocation, propertyName, err)
+				return errParseComponent(freeBusyLocation, propertyName, err)
 			}
 			// RFC 5545 3.8.2.6: fbvalue time values MUST be in UTC form.
 			if !period.Start.IsUTC() || (!period.End.IsZero() && !period.End.IsUTC()) {
-				return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, freeBusyLocation, propertyName, icalerr.ErrUTCValueRequired)
+				return errParseComponent(freeBusyLocation, propertyName, icalerr.ErrUTCValueRequired)
 			}
 			periods = append(periods, model.FreeBusyTime{
 				Start:    period.Start,
@@ -66,12 +68,16 @@ func parseFreeBusyProperty(propertyName string, value string, params map[string]
 				Duration: period.Duration,
 				FBType:   fbType,
 			})
+			if !more {
+				break
+			}
+			rest = after
 		}
 		freeBusy.FreeBusy = periods
-	case model.PropRequestStatus:
-		freeBusy.RequestStatus = append(freeBusy.RequestStatus, value)
+	case propRequestStatus:
+		freeBusy.RequestStatus = append(freeBusy.RequestStatus, string(value))
 	default:
-		return parseExtensionProperty(&freeBusy.XProp, &freeBusy.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&freeBusy.XProp, &freeBusy.IANAProp, id, propertyName, value, params)
 	}
 	return nil
 }

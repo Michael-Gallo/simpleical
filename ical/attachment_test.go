@@ -86,14 +86,44 @@ func TestParseAttachment(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			attachment, err := parseAttachment(testCase.value, testCase.params)
+			attachment, err := parseAttachmentBytes([]byte(testCase.value), paramsFromMap(testCase.params))
 			if testCase.expectedError != nil {
 				require.Error(t, err)
 				assert.Equal(t, testCase.expectedError, err)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, testCase.expectedAttachment, attachment)
+			assert.Equal(t, *testCase.expectedAttachment, attachment)
 		})
+	}
+}
+
+func TestIsValidBase64Bytes(t *testing.T) {
+	valid := []string{
+		"",
+		"YWJj",
+		"YW==",
+		"YW=",
+		"YW",
+		"YWI=",
+		"YWI",
+		"VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZy4",
+		"VGhlIHF1aWNrIGJyb3duIGZveCBqdW1wcyBvdmVyIHRoZSBsYXp5IGRvZy4=",
+	}
+	for _, s := range valid {
+		assert.True(t, isValidBase64Bytes([]byte(s)), s)
+	}
+	invalid := []string{
+		"a",
+		"hello",
+		"Y=",
+		"YW===",
+		"YWJj=",
+		"YW=A",
+		"YW!=",
+		"YWJj\x00",
+	}
+	for _, s := range invalid {
+		assert.False(t, isValidBase64Bytes([]byte(s)), s)
 	}
 }

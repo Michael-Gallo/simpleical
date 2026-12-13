@@ -6,11 +6,11 @@ package ical
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
-	"slices"
-	"strings"
+	"sync"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -62,14 +62,89 @@ func (s parserState) component() string {
 // beginVCalendarLine is the content line that opens a VCALENDAR object.
 const beginVCalendarLine = "BEGIN:VCALENDAR"
 
-// utf8BOM is the byte order mark some producers write at the start of a file.
+// utf8BOMBytes is the UTF-8 byte order mark some producers write at the start of a file.
 // RFC 5545 section 3.1 has no place for it, so Read rejects it and ReadLenient
 // reports and skips it.
-const utf8BOM = "\ufeff"
+var utf8BOMBytes = []byte{0xef, 0xbb, 0xbf}
 
-// maxPhysicalLineBytes is the maximum size of a single physical line token.
-// RFC 5545 folds at 75 octets, but unfolded logical lines may be longer.
-const maxPhysicalLineBytes = 4 * 1024 * 1024
+const (
+	// initialBufSize is the default read buffer size pooled per parser (matches bufio.Scanner).
+	initialBufSize = 4096
+	// maxPooledBufBytes caps buffer retention in parserPool so one huge line does not pin memory.
+	maxPooledBufBytes = 64 * 1024
+	// maxReusableBegins caps componentBegin slice retention in parserPool.
+	maxReusableBegins = 64
+	// maxPhysicalLineBytes is the maximum size of a single physical line token.
+	// RFC 5545 folds at 75 octets, but unfolded logical lines may be longer.
+	maxPhysicalLineBytes = 4 * 1024 * 1024
+	// maxConsecutiveEmptyReads guards against broken io.Readers returning (0, nil) forever.
+	maxConsecutiveEmptyReads = 100
+)
+
+// parserPool reuses parser scratch buffers (read buffer, unfold buffer, param slice,
+// begins slice) across Read/ReadSingle/ReadLenient calls to avoid per-call allocations.
+var parserPool = sync.Pool{
+	New: func() any {
+		return &parser{
+			buf: make([]byte, initialBufSize),
+		}
+	},
+}
+
+// getParser acquires a reset parser from parserPool bound to reader.
+func getParser(reader io.Reader) *parser {
+	p := parserPool.Get().(*parser)
+	p.r = reader
+	return p
+}
+
+// putParser scrubs references and caps scratch capacities before returning p to parserPool.
+func putParser(p *parser) {
+	p.r = nil
+	p.readErr = nil
+	p.pos = 0
+	p.end = 0
+	p.eof = false
+	p.physicalLines = 0
+	p.line = 0
+	p.calendarLine = 0
+	p.componentLine = 0
+	p.subLine = 0
+	p.lenient = false
+	p.sawLocalTZ = false
+	p.sawRecurrenceID = false
+	p.lastTZID = ""
+	p.beginLines = nil
+	p.problems = nil
+	p.paramSeen = nil
+
+	clear(p.params)
+	if cap(p.params) > maxReusableParams {
+		p.params = nil
+	} else {
+		p.params = p.params[:0]
+	}
+
+	if cap(p.begins) > maxReusableBegins {
+		p.begins = nil
+	} else {
+		p.begins = p.begins[:0]
+	}
+
+	if cap(p.buf) > maxPooledBufBytes {
+		p.buf = make([]byte, initialBufSize)
+	} else {
+		p.buf = p.buf[:cap(p.buf)]
+	}
+
+	if cap(p.unfoldBuf) > maxPooledBufBytes {
+		p.unfoldBuf = nil
+	} else {
+		p.unfoldBuf = p.unfoldBuf[:0]
+	}
+
+	parserPool.Put(p)
+}
 
 // componentCursor caches pointers to the active component so property handlers
 // avoid repeated &slice[len-1] indexing on every line.
@@ -89,9 +164,9 @@ type componentCursor struct {
 
 // noteDuration records whether a DURATION on the open VEVENT or VTODO has a time part.
 // A valid dur-value only contains 'T' as the time marker.
-func (c *componentCursor) noteDuration(propertyName, value string) {
-	if propertyName == model.PropDuration {
-		c.durationHasTime = strings.IndexByte(value, 'T') >= 0
+func (c *componentCursor) noteDuration(id propID, value []byte) {
+	if id == propDuration {
+		c.durationHasTime = bytes.IndexByte(value, 'T') >= 0
 	}
 }
 
@@ -116,29 +191,40 @@ type skipTracker struct {
 // componentBegin records where a component starts, for errors that are only found
 // once the component is complete.
 type componentBegin struct {
+	line  int32
 	state parserState
-	line  int
 }
 
 // parser reads one iCalendar stream and tracks the position that errors refer to.
 type parser struct {
-	scanner    bufio.Scanner // not a pointer, so it can live on the stack
-	pending    string
-	hasPending bool
-	params     map[string]string // scratch space shared across lines and calendars
+	r         io.Reader
+	buf       []byte
+	pos       int
+	end       int
+	unfoldBuf []byte
+	readErr   error
+
+	params    paramList           // scratch slice reused across lines
+	paramSeen map[string]struct{} // allocated only for lines with > paramLinearThreshold params
+	lastTZID  string              // single-entry cache for repeated TZID parameters
 
 	physicalLines int // physical lines read so far
 	line          int // physical line the current logical line starts on
 
-	calendarLine       int              // BEGIN line of the current calendar
-	secondCalendarLine int              // BEGIN line of the second calendar, 0 if there is none
-	begins             []componentBegin // components of the current calendar, in file order
+	calendarLine  int              // BEGIN line of the current calendar
+	componentLine int              // BEGIN line of the active top-level component
+	subLine       int              // BEGIN line of the active VALARM / STANDARD / DAYLIGHT
+	begins        []componentBegin // top-level components of the current calendar, in file order
 	// beginLines groups the lines in begins by state. Only an invalid calendar
 	// needs it, so it is nil until then.
 	beginLines map[parserState][]int
 
-	lenient  bool // collect problems instead of stopping at the first
 	problems []*ParseError
+
+	eof             bool
+	lenient         bool // collect problems instead of stopping at the first
+	sawLocalTZ      bool // any DateTimeFormLocalTZ seen in the current calendar
+	sawRecurrenceID bool // any RECURRENCE-ID seen in the current calendar
 }
 
 // ReadSingle takes an io.Reader containing iCalendar data and parses it into a Calendar.
@@ -147,15 +233,10 @@ type parser struct {
 // Errors are returned as described for Read.
 // Use Read to parse a stream that may contain multiple VCALENDAR objects.
 func ReadSingle(reader io.Reader) (*model.Calendar, error) {
-	p := newParser(reader)
-	calendars, err := p.read()
-	if err != nil {
-		return nil, err
-	}
-	if len(calendars) != 1 {
-		return nil, &ParseError{Line: p.secondCalendarLine, Err: icalerr.ErrContentAfterEndBlock}
-	}
-	return calendars[0], nil
+	p := getParser(reader)
+	cal, err := p.readSingle()
+	putParser(p)
+	return cal, err
 }
 
 // Read takes an io.Reader containing iCalendar data and parses it into a
@@ -168,8 +249,9 @@ func ReadSingle(reader io.Reader) (*model.Calendar, error) {
 // Invalid input returns a *ParseError. An error from reader is returned wrapped,
 // not as a *ParseError.
 func Read(reader io.Reader) ([]*model.Calendar, error) {
-	p := newParser(reader)
+	p := getParser(reader)
 	calendars, err := p.read()
+	putParser(p)
 	if err != nil {
 		return nil, err
 	}
@@ -197,38 +279,110 @@ func Read(reader io.Reader) ([]*model.Calendar, error) {
 // The number of problems is only limited by the size of the input. Use
 // io.LimitReader for input from an untrusted source.
 func ReadLenient(reader io.Reader) (calendars []*model.Calendar, problems []*ParseError, err error) {
-	p := newParser(reader)
+	p := getParser(reader)
 	p.lenient = true
 	calendars, err = p.read()
-	return calendars, p.problems, err
+	problems = p.problems
+	putParser(p)
+	return calendars, problems, err
 }
 
-// newParser returns a parser for the stream in reader.
-func newParser(reader io.Reader) parser {
-	scanner := bufio.NewScanner(reader)
-	// Start with the scanner's default lazy buffer; it grows only when a single
-	// unfolded line exceeds it, up to maxPhysicalLineBytes. Preallocating a large
-	// buffer per Read call dominated allocation counts for small calendars.
-	scanner.Buffer(nil, maxPhysicalLineBytes)
-	return parser{scanner: *scanner, begins: make([]componentBegin, 0, 8)}
+// isBeginVCalendar reports whether line is BEGIN:VCALENDAR (case-insensitive,
+// tolerating trailing spaces or tabs as real producers emit).
+func isBeginVCalendar(line []byte) bool {
+	if string(line) == beginVCalendarLine {
+		return true
+	}
+	trimmed := trimRightSpaceTabBytes(line)
+	if len(trimmed) != len(beginVCalendarLine) {
+		return false
+	}
+	for i := range trimmed {
+		if upperASCII(trimmed[i]) != beginVCalendarLine[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// errReadingData wraps an io.Reader error consistently across Read entry points.
+func errReadingData(err error) error {
+	return fmt.Errorf("error reading iCalendar data: %w", err)
+}
+
+// readSingle parses one VCALENDAR without allocating a []*model.Calendar slice.
+// If additional content follows END:VCALENDAR, it continues checking subsequent
+// calendars (so parse errors inside them surface first) and returns
+// ErrContentAfterEndBlock at the second calendar's BEGIN line if they are valid.
+func (p *parser) readSingle() (*model.Calendar, error) {
+	cal, err := p.readSingleCalendar()
+	if p.readErr != nil {
+		return nil, errReadingData(p.readErr)
+	}
+	return cal, err
+}
+
+// readSingleCalendar implements readSingle without checking p.readErr.
+func (p *parser) readSingleCalendar() (*model.Calendar, error) {
+	line, ok := p.nextLogicalLine()
+	if !ok {
+		return nil, &ParseError{Err: icalerr.ErrNoCalendarFound}
+	}
+	if bytes.HasPrefix(line, utf8BOMBytes) {
+		return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarByteOrderMark}
+	}
+	if len(line) == 0 {
+		return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarEmptyLine}
+	}
+	if !isBeginVCalendar(line) {
+		return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarFormatMissingBegin}
+	}
+
+	calendar, err := p.parseOneCalendar()
+	if err != nil {
+		return nil, err
+	}
+
+	secondCalendarLine := 0
+	for {
+		trailing, more := p.nextLogicalLine()
+		if !more {
+			break
+		}
+		if len(trailing) == 0 {
+			return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarEmptyLine}
+		}
+		if !isBeginVCalendar(trailing) {
+			return nil, &ParseError{Line: p.line, Err: icalerr.ErrContentAfterEndBlock}
+		}
+		if secondCalendarLine == 0 {
+			secondCalendarLine = p.line
+		}
+		if _, err := p.parseOneCalendar(); err != nil {
+			return nil, err
+		}
+	}
+	if secondCalendarLine != 0 {
+		return nil, &ParseError{Line: secondCalendarLine, Err: icalerr.ErrContentAfterEndBlock}
+	}
+	return calendar, nil
 }
 
 // read parses the whole stream, giving an error from the reader precedence. With
 // an error it also returns the calendars completed before it.
 func (p *parser) read() ([]*model.Calendar, error) {
 	calendars, err := p.readCalendars()
-	// When the reader fails mid-line, the scanner still yields the truncated line.
+	// When the reader fails mid-line, the buffer still yields the truncated line.
 	// The reader's error is the real cause of any parse error that line produces.
-	if readErr := p.scanner.Err(); readErr != nil {
-		return calendars, fmt.Errorf("error reading iCalendar data: %w", readErr)
+	if p.readErr != nil {
+		return calendars, errReadingData(p.readErr)
 	}
 	return calendars, err
 }
 
-// readCalendars parses every VCALENDAR the scanner yields. It does not check
-// scanner.Err, so its result only stands if the caller finds that nil.
+// readCalendars parses every VCALENDAR the stream yields. It does not check
+// p.readErr, so its result only stands if the caller finds that nil.
 func (p *parser) readCalendars() ([]*model.Calendar, error) {
-	p.params = make(map[string]string, 2)
 	var calendars []*model.Calendar
 
 	for first := true; ; first = false {
@@ -236,27 +390,25 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 		if !ok {
 			break
 		}
-		if first && strings.HasPrefix(line, utf8BOM) {
+		if first && bytes.HasPrefix(line, utf8BOMBytes) {
 			if err := p.report(&ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarByteOrderMark}); err != nil {
 				return nil, err
 			}
-			if line = strings.TrimPrefix(line, utf8BOM); line == "" {
+			line = line[len(utf8BOMBytes):]
+			if len(line) == 0 {
 				continue
 			}
 		}
-		if line == "" {
+		if len(line) == 0 {
 			return calendars, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarEmptyLine}
 		}
 		// Trailing whitespace on BEGIN/END is common in real producers; trim only
 		// for the structural match so property values stay byte-exact.
-		if !strings.EqualFold(strings.TrimRight(line, " \t"), beginVCalendarLine) {
+		if !isBeginVCalendar(line) {
 			if len(calendars) > 0 {
 				return calendars, &ParseError{Line: p.line, Err: icalerr.ErrContentAfterEndBlock}
 			}
 			return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarFormatMissingBegin}
-		}
-		if len(calendars) == 1 {
-			p.secondCalendarLine = p.line
 		}
 
 		calendar, err := p.parseOneCalendar()
@@ -273,23 +425,33 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 	return calendars, nil
 }
 
-// resetParams reuses small maps. clear keeps the backing tables, which
-// maps.Clone would then copy for every subsequent extension with parameters.
-// Eight entries fit in a single Go map group.
+// resetParams clears scratch parameter storage and discards oversized backing
+// arrays/maps so one line with many parameters does not retain memory.
 func (p *parser) resetParams() {
-	if len(p.params) > 8 {
-		p.params = make(map[string]string)
+	if p.paramSeen != nil {
+		p.paramSeen = nil
+	}
+	if len(p.params) == 0 {
 		return
 	}
 	clear(p.params)
+	if cap(p.params) > maxReusableParams {
+		p.params = nil
+		return
+	}
+	p.params = p.params[:0]
 }
 
 // parseOneCalendar parses a single VCALENDAR body, starting just after its
 // BEGIN:VCALENDAR line, and returns as soon as END:VCALENDAR is validated.
 func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 	p.calendarLine = p.line
+	p.componentLine = 0
+	p.subLine = 0
 	p.begins = p.begins[:0]
 	p.beginLines = nil
+	p.sawLocalTZ = false
+	p.sawRecurrenceID = false
 	calendar := &model.Calendar{}
 	currentState := stateCalendar
 	var cursor componentCursor
@@ -303,40 +465,44 @@ func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 			break
 		}
 
-		if line == "" {
+		if len(line) == 0 {
 			return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarEmptyLine}
 		}
 
-		p.resetParams()
-
-		propertyName, params, value, err := parseIcalLineWithReusableMap(line, p.params)
+		id, propertyName, params, value, err := p.parseContentLine(line)
 		if err != nil {
-			if err := p.dropLine(currentState, contentLineName(line), err); err != nil {
+			if err := p.dropLine(currentState, contentLineNameBytes(line), err); err != nil {
 				return nil, err
 			}
 			continue
 		}
-		propertyName = strings.ToUpper(propertyName)
-		switch propertyName {
-		case "BEGIN":
-			value = strings.ToUpper(strings.TrimRight(value, " \t"))
+
+		switch id { //nolint:exhaustive // BEGIN and END are structural; all other propIDs flow through default
+		case propBegin:
+			trimmed := trimRightSpaceTabBytes(value)
 			if currentState == stateSkipComponent {
-				skip.names = append(skip.names, value)
+				skip.names = append(skip.names, upperASCIIString(trimmed))
 				continue
 			}
-			if err := handleBeginBlock(value, &currentState, calendar, &cursor, &skip, &sawComponent); err != nil {
+			if err := handleBeginBlock(trimmed, &currentState, calendar, &cursor, &skip, &sawComponent); err != nil {
 				return nil, p.lineError(currentState, "", err)
 			}
 			if currentState != stateSkipComponent {
-				p.begins = append(p.begins, componentBegin{state: currentState, line: p.line})
+				switch currentState { //nolint:exhaustive // only newly opened component states record BEGIN lines
+				case stateAlarm, stateStandard, stateDaylight:
+					p.subLine = p.line
+				default:
+					p.componentLine = p.line
+					p.begins = append(p.begins, componentBegin{line: int32(p.line), state: currentState}) //nolint:gosec // iCalendar files never exceed 2^31 lines
+				}
 			}
 			seen.begin(currentState)
-		case "END":
-			value = strings.ToUpper(strings.TrimRight(value, " \t"))
+		case propEnd:
+			trimmed := trimRightSpaceTabBytes(value)
 			if currentState == stateSkipComponent {
 				last := len(skip.names) - 1
-				if skip.names[last] != value {
-					return nil, p.lineError(currentState, "", fmt.Errorf("%w: END:%s", icalerr.ErrUnexpectedEndBlock, value))
+				if !equalFoldASCII(trimmed, skip.names[last]) {
+					return nil, p.lineError(currentState, "", fmt.Errorf("%w: END:%s", icalerr.ErrUnexpectedEndBlock, upperASCIIString(trimmed)))
 				}
 				skip.names[last] = ""
 				skip.names = skip.names[:last]
@@ -345,7 +511,7 @@ func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 				}
 				continue
 			}
-			if err := p.handleEndBlock(value, &currentState, &cursor); err != nil {
+			if err := p.handleEndBlock(trimmed, &currentState, &cursor); err != nil {
 				return nil, p.lineError(currentState, "", err)
 			}
 			if currentState == stateFinished {
@@ -358,16 +524,16 @@ func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 			if currentState == stateSkipComponent {
 				continue
 			}
-			previous := seen
-			if err := seen.mark(currentState, propertyName); err != nil {
+			markedBit, err := seen.markID(currentState, id)
+			if err != nil {
 				if err := p.dropLine(currentState, propertyName, err); err != nil {
 					return nil, err
 				}
 				continue
 			}
-			if err := parsePropertyLine(propertyName, value, params, currentState, calendar, &cursor); err != nil {
+			if err := p.parsePropertyLine(id, propertyName, value, params, currentState, calendar, &cursor); err != nil {
 				// Dropping an invalid property must allow a later valid one.
-				seen = previous
+				seen.unmark(currentState, markedBit)
 				if err := p.dropLine(currentState, propertyName, err); err != nil {
 					return nil, err
 				}
@@ -378,6 +544,20 @@ func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 	return nil, &ParseError{Line: p.calendarLine, Component: stateCalendar.component(), Err: icalerr.ErrInvalidCalendarFormatMissingEnd}
 }
 
+// equalFoldASCII reports whether b matches upper (an already-uppercase ASCII string)
+// ignoring ASCII case.
+func equalFoldASCII(b []byte, upper string) bool {
+	if len(b) != len(upper) {
+		return false
+	}
+	for i := range b {
+		if upperASCII(b[i]) != upper[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // validate runs the checks that need the complete calendar.
 func (p *parser) validate(calendar *model.Calendar, sawComponent bool) error {
 	if err := p.componentError(stateCalendar, 0, validateCalendar(calendar, sawComponent)); err != nil {
@@ -386,13 +566,18 @@ func (p *parser) validate(calendar *model.Calendar, sawComponent bool) error {
 	if err := validateEvents(calendar, p.componentError); err != nil {
 		return err
 	}
-	if err := validateCalendarRecurrenceIDs(calendar, p.componentError); err != nil {
+	if p.sawRecurrenceID {
+		if err := validateCalendarRecurrenceIDs(calendar, p.componentError); err != nil {
+			return err
+		}
+	}
+	if err := validateCalendarTZIDs(calendar, p.sawLocalTZ, p.componentError); err != nil {
 		return err
 	}
-	if err := validateCalendarTZIDs(calendar, p.componentError); err != nil {
-		return err
+	if p.sawLocalTZ {
+		return validateCalendarEndOrder(calendar, p.componentError)
 	}
-	return validateCalendarEndOrder(calendar, p.componentError)
+	return nil
 }
 
 // report handles a problem that a lenient parser can carry on after. It returns
@@ -407,7 +592,7 @@ func (p *parser) report(problem *ParseError) error {
 
 // dropLine reports err, the reason the current line is not a usable property.
 func (p *parser) dropLine(state parserState, propertyName string, err error) error {
-	if p.scanner.Err() != nil {
+	if p.readErr != nil {
 		// The line may be truncated, so it is not the input that is wrong.
 		return nil
 	}
@@ -430,12 +615,10 @@ func (p *parser) closingError(state parserState, err error) error {
 	if err == nil {
 		return nil
 	}
-	line := 0
-	for _, begin := range slices.Backward(p.begins) {
-		if begin.state == state {
-			line = begin.line
-			break
-		}
+	line := p.componentLine
+	switch state { //nolint:exhaustive // sub-components track their own BEGIN line; top-level uses componentLine
+	case stateAlarm, stateStandard, stateDaylight:
+		line = p.subLine
 	}
 	return p.report(&ParseError{Line: line, Component: state.component(), Err: err})
 }
@@ -452,7 +635,7 @@ func (p *parser) componentError(state parserState, index int, err error) error {
 		if p.beginLines == nil {
 			p.beginLines = make(map[parserState][]int)
 			for _, begin := range p.begins {
-				p.beginLines[begin.state] = append(p.beginLines[begin.state], begin.line)
+				p.beginLines[begin.state] = append(p.beginLines[begin.state], int(begin.line))
 			}
 		}
 		line = p.beginLines[state][index]
@@ -460,109 +643,224 @@ func (p *parser) componentError(state parserState, index int, err error) error {
 	return p.report(&ParseError{Line: line, Component: state.component(), Err: err})
 }
 
-// contentLineName returns the property name of a content line that could not be
+// contentLineNameBytes returns the property name of a content line that could not be
 // parsed, or "" if it does not have one.
-func contentLineName(line string) string {
-	end := strings.IndexAny(line, ";:")
-	if end < 0 || !isIANAToken(line[:end]) {
+func contentLineNameBytes(line []byte) string {
+	end := bytes.IndexAny(line, ";:")
+	if end <= 0 || !isIANATokenBytes(line[:end]) {
 		return ""
 	}
-	return strings.ToUpper(line[:end])
+	return upperASCIIString(line[:end])
 }
 
-// nextPhysicalLine returns the next line of input. A lenient parser skips empty
-// lines, reporting each one; otherwise they are returned for the caller to reject.
-func (p *parser) nextPhysicalLine() (string, bool) {
-	for p.scanner.Scan() {
-		p.physicalLines++
-		line := p.scanner.Text()
-		if line != "" || !p.lenient {
-			return line, true
-		}
-		// RFC 5545 section 3.1 has no empty content lines. Treating one as absent
-		// keeps a folded continuation after it with the line it continues.
-		p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+// dropCR removes one trailing carriage return, matching bufio.ScanLines.
+func dropCR(b []byte) []byte {
+	if len(b) > 0 && b[len(b)-1] == '\r' {
+		return b[:len(b)-1]
 	}
-	return "", false
+	return b
+}
+
+// fill compacts unread bytes to the start of p.buf, growing p.buf if needed, and
+// performs one read from p.r. It returns true if at least one new byte was read.
+func (p *parser) fill() bool {
+	if p.pos > 0 {
+		copy(p.buf, p.buf[p.pos:p.end])
+		p.end -= p.pos
+		p.pos = 0
+	}
+	if p.end == len(p.buf) {
+		if p.end >= maxPhysicalLineBytes {
+			p.readErr = bufio.ErrTooLong
+			p.pos = p.end
+			p.eof = true
+			return false
+		}
+		newSize := min(len(p.buf)*2, maxPhysicalLineBytes)
+		grown := make([]byte, newSize)
+		copy(grown, p.buf[:p.end])
+		p.buf = grown
+	}
+	for range maxConsecutiveEmptyReads {
+		n, err := p.r.Read(p.buf[p.end:])
+		if n > 0 {
+			p.end += n
+			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					p.readErr = err
+				}
+				p.eof = true
+			}
+			return true
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				p.readErr = err
+			}
+			p.eof = true
+			return false
+		}
+	}
+	p.readErr = io.ErrNoProgress
+	p.eof = true
+	return false
+}
+
+// ensurePeekByte ensures at least one unread byte is available at p.buf[p.pos].
+func (p *parser) ensurePeekByte() bool {
+	if p.pos < p.end {
+		return true
+	}
+	if p.eof {
+		return false
+	}
+	return p.fill()
+}
+
+// consumeLenientEmptyLine consumes an empty line at p.buf[p.pos] in lenient mode
+// and records the parse problem. It returns false if p.buf[p.pos] is a '\r'
+// followed by non-'\n' content.
+func (p *parser) consumeLenientEmptyLine() bool {
+	if p.buf[p.pos] == '\n' {
+		p.pos++
+		p.physicalLines++
+		p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+		return true
+	}
+	// p.buf[p.pos] == '\r'
+	if p.end-p.pos < 2 && !p.eof {
+		p.fill()
+	}
+	if p.end-p.pos >= 2 && p.buf[p.pos+1] == '\n' {
+		p.pos += 2
+		p.physicalLines++
+		p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+		return true
+	}
+	if p.end-p.pos == 1 && p.eof {
+		p.pos++
+		p.physicalLines++
+		p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+		return true
+	}
+	return false
+}
+
+// nextPhysicalLine returns the next line of input as a slice into p.buf. A lenient
+// parser skips empty lines, reporting each one; otherwise they are returned for the
+// caller to reject.
+func (p *parser) nextPhysicalLine() ([]byte, bool) {
+	for {
+		if i := bytes.IndexByte(p.buf[p.pos:p.end], '\n'); i >= 0 {
+			line := dropCR(p.buf[p.pos : p.pos+i])
+			p.pos += i + 1
+			p.physicalLines++
+			if len(line) != 0 || !p.lenient {
+				return line, true
+			}
+			// RFC 5545 section 3.1 has no empty content lines. Treating one as absent
+			// keeps a folded continuation after it with the line it continues.
+			p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+			continue
+		}
+		if p.eof {
+			if p.pos < p.end {
+				line := dropCR(p.buf[p.pos:p.end])
+				p.pos = p.end
+				p.physicalLines++
+				if len(line) != 0 || !p.lenient {
+					return line, true
+				}
+				p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+				return nil, false
+			}
+			return nil, false
+		}
+		p.fill()
+	}
 }
 
 // nextLogicalLine returns the next RFC 5545 content line after unfolding.
+// The returned slice is valid until the next call to nextLogicalLine.
 // Trailing value whitespace is preserved. An empty line, which only a strict
 // parser sees, is returned on its own so the caller can reject it.
-func (p *parser) nextLogicalLine() (string, bool) {
-	var line string
-	if p.hasPending {
-		line = p.pending
-		p.hasPending = false
-	} else {
-		var ok bool
-		if line, ok = p.nextPhysicalLine(); !ok {
-			return "", false
-		}
+func (p *parser) nextLogicalLine() ([]byte, bool) {
+	line, ok := p.nextPhysicalLine()
+	if !ok {
+		return nil, false
 	}
-	// A pending line is always the last one read, so this holds for both.
 	p.line = p.physicalLines
-	if line == "" {
-		return "", true
+	if len(line) == 0 {
+		return line, true
 	}
 
-	var b strings.Builder
-	folded := false
+	// Fast path: the next byte is already buffered and cannot start a fold
+	// (nor a blank line in lenient mode that might precede a fold).
+	if p.pos < p.end {
+		next := p.buf[p.pos]
+		if next != ' ' && next != '\t' && (!p.lenient || (next != '\r' && next != '\n')) {
+			return line, true
+		}
+	} else if p.eof {
+		return line, true
+	}
+
+	// Copy line into unfoldBuf before any further buffer fill can overwrite p.buf.
+	p.unfoldBuf = append(p.unfoldBuf[:0], line...)
 	for {
-		next, ok := p.nextPhysicalLine()
+		if !p.ensurePeekByte() {
+			break
+		}
+		next := p.buf[p.pos]
+		if p.lenient && (next == '\r' || next == '\n') {
+			if p.consumeLenientEmptyLine() {
+				continue
+			}
+			break
+		}
+		if next != ' ' && next != '\t' {
+			break
+		}
+		cont, ok := p.nextPhysicalLine()
 		if !ok {
 			break
 		}
-		if next != "" && (next[0] == ' ' || next[0] == '\t') {
-			if !folded {
-				b.Grow(len(line) + len(next))
-				b.WriteString(line)
-				folded = true
-			}
-			b.WriteString(next[1:])
-			continue
-		}
-		p.pending = next
-		p.hasPending = true
-		break
+		p.unfoldBuf = append(p.unfoldBuf, cont[1:]...)
 	}
-	if folded {
-		return b.String(), true
-	}
-	return line, true
+	return p.unfoldBuf, true
 }
 
 // parsePropertyLine dispatches a content line to the handler for the current component state.
-func parsePropertyLine(propertyName string, value string, params map[string]string, currentState parserState, calendar *model.Calendar, cursor *componentCursor) error {
+func (p *parser) parsePropertyLine(id propID, propertyName string, value []byte, params paramList, currentState parserState, calendar *model.Calendar, cursor *componentCursor) error {
 	switch currentState {
 	case stateAlarm:
-		return parseAlarmProperty(propertyName, value, params, cursor.alarm)
+		return parseAlarmProperty(id, propertyName, value, params, cursor.alarm)
 	case stateEvent:
-		if err := parseEventProperty(propertyName, value, params, cursor.event); err != nil {
+		if err := p.parseEventProperty(id, propertyName, value, params, cursor.event); err != nil {
 			return err
 		}
-		cursor.noteDuration(propertyName, value)
+		cursor.noteDuration(id, value)
 		return nil
 	case stateTimezone:
-		return parseTimezoneProperty(propertyName, value, params, currentState, cursor.timeZone)
+		return parseTimezoneProperty(id, propertyName, value, params, cursor.timeZone)
 	case stateTodo:
-		if err := parseTodoProperty(propertyName, value, params, cursor.todo); err != nil {
+		if err := p.parseTodoProperty(id, propertyName, value, params, cursor.todo); err != nil {
 			return err
 		}
-		cursor.noteDuration(propertyName, value)
+		cursor.noteDuration(id, value)
 		return nil
 	case stateJournal:
-		return parseJournalProperty(propertyName, value, params, cursor.journal)
+		return p.parseJournalProperty(id, propertyName, value, params, cursor.journal)
 	case stateFreebusy:
-		return parseFreeBusyProperty(propertyName, value, params, cursor.freeBusy)
+		return p.parseFreeBusyProperty(id, propertyName, value, params, cursor.freeBusy)
 	case stateStandard, stateDaylight:
-		return parseTimeZonePropertySubComponent(propertyName, value, params, cursor.tzProp)
+		return parseTimeZonePropertySubComponent(id, propertyName, value, params, cursor.tzProp)
 	case stateSkipComponent:
 		return nil
 	case stateFinished:
 		return fmt.Errorf("%w: %s", icalerr.ErrPropertyWhenNotInCalendar, propertyName)
 	case stateCalendar:
-		return parseCalendarProperty(propertyName, value, params, calendar)
+		return parseCalendarProperty(id, propertyName, value, params, calendar)
 	}
 	return nil
 }
@@ -576,43 +874,75 @@ func requireCalendarComponent(currentState *parserState, sawComponent *bool, beg
 	return nil
 }
 
+// lookupSectionToken matches a trimmed component name to its canonical SectionToken
+// without allocating a string. Returns "" for unknown x-comp / iana-comp names.
+func lookupSectionToken(raw []byte) model.SectionToken {
+	var stack [16]byte
+	if len(raw) > len(stack) {
+		return ""
+	}
+	upper := upperASCIIBytes(stack[:], raw)
+	switch string(upper) {
+	case string(model.SectionTokenVEvent):
+		return model.SectionTokenVEvent
+	case string(model.SectionTokenVCalendar):
+		return model.SectionTokenVCalendar
+	case string(model.SectionTokenVTimezone):
+		return model.SectionTokenVTimezone
+	case string(model.SectionTokenVTodo):
+		return model.SectionTokenVTodo
+	case string(model.SectionTokenVJournal):
+		return model.SectionTokenVJournal
+	case string(model.SectionTokenVFreebusy):
+		return model.SectionTokenVFreebusy
+	case string(model.SectionTokenVAlarm):
+		return model.SectionTokenVAlarm
+	case string(model.SectionTokenVStandard):
+		return model.SectionTokenVStandard
+	case string(model.SectionTokenVDaylight):
+		return model.SectionTokenVDaylight
+	default:
+		return ""
+	}
+}
+
 // handleBeginBlock transitions parser state for a BEGIN: token and allocates the new component.
-func handleBeginBlock(beginValue string, currentState *parserState, calendar *model.Calendar, cursor *componentCursor, skip *skipTracker, sawComponent *bool) error {
-	token := model.SectionToken(beginValue)
+func handleBeginBlock(rawBegin []byte, currentState *parserState, calendar *model.Calendar, cursor *componentCursor, skip *skipTracker, sawComponent *bool) error {
+	token := lookupSectionToken(rawBegin)
 
 	switch token {
 	case model.SectionTokenVCalendar:
 		return icalerr.ErrNestedBeginVCalendar
 	case model.SectionTokenVEvent:
-		if err := requireCalendarComponent(currentState, sawComponent, beginValue); err != nil {
+		if err := requireCalendarComponent(currentState, sawComponent, string(token)); err != nil {
 			return err
 		}
 		*currentState = stateEvent
 		calendar.Events = append(calendar.Events, model.Event{})
 		cursor.event = &calendar.Events[len(calendar.Events)-1]
 	case model.SectionTokenVTimezone:
-		if err := requireCalendarComponent(currentState, sawComponent, beginValue); err != nil {
+		if err := requireCalendarComponent(currentState, sawComponent, string(token)); err != nil {
 			return err
 		}
 		*currentState = stateTimezone
 		calendar.TimeZones = append(calendar.TimeZones, model.TimeZone{})
 		cursor.timeZone = &calendar.TimeZones[len(calendar.TimeZones)-1]
 	case model.SectionTokenVFreebusy:
-		if err := requireCalendarComponent(currentState, sawComponent, beginValue); err != nil {
+		if err := requireCalendarComponent(currentState, sawComponent, string(token)); err != nil {
 			return err
 		}
 		*currentState = stateFreebusy
 		calendar.FreeBusys = append(calendar.FreeBusys, model.FreeBusy{})
 		cursor.freeBusy = &calendar.FreeBusys[len(calendar.FreeBusys)-1]
 	case model.SectionTokenVJournal:
-		if err := requireCalendarComponent(currentState, sawComponent, beginValue); err != nil {
+		if err := requireCalendarComponent(currentState, sawComponent, string(token)); err != nil {
 			return err
 		}
 		*currentState = stateJournal
 		calendar.Journals = append(calendar.Journals, model.Journal{})
 		cursor.journal = &calendar.Journals[len(calendar.Journals)-1]
 	case model.SectionTokenVTodo:
-		if err := requireCalendarComponent(currentState, sawComponent, beginValue); err != nil {
+		if err := requireCalendarComponent(currentState, sawComponent, string(token)); err != nil {
 			return err
 		}
 		*currentState = stateTodo
@@ -657,7 +987,7 @@ func handleBeginBlock(beginValue string, currentState *parserState, calendar *mo
 		// RFC 5545: applications MUST ignore unrecognized x-comp / iana-comp.
 		*sawComponent = true
 		skip.returnState = *currentState
-		skip.names = append(skip.names, beginValue)
+		skip.names = append(skip.names, upperASCIIString(rawBegin))
 		*currentState = stateSkipComponent
 	}
 	return nil
@@ -679,10 +1009,10 @@ func dropAlarm(cursor *componentCursor) {
 	}
 }
 
-// handleEndBlock validates and closes the component matching endLineValue.
-func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, cursor *componentCursor) error {
-	switch endLineValue {
-	case string(model.SectionTokenVEvent):
+// handleEndBlock validates and closes the component matching rawEnd.
+func (p *parser) handleEndBlock(rawEnd []byte, currentState *parserState, cursor *componentCursor) error {
+	switch lookupSectionToken(rawEnd) {
+	case model.SectionTokenVEvent:
 		if *currentState != stateEvent || cursor.event == nil {
 			return fmt.Errorf("%w: END:VEVENT", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -692,12 +1022,12 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		// Other validation is deferred to validateEvents so a late METHOD still applies.
 		cursor.event = nil
 		*currentState = stateCalendar
-	case string(model.SectionTokenVCalendar):
+	case model.SectionTokenVCalendar:
 		if *currentState != stateCalendar {
 			return fmt.Errorf("%w: END:VCALENDAR", icalerr.ErrUnexpectedEndBlock)
 		}
 		*currentState = stateFinished
-	case string(model.SectionTokenVTimezone):
+	case model.SectionTokenVTimezone:
 		if *currentState != stateTimezone || cursor.timeZone == nil {
 			return fmt.Errorf("%w: END:VTIMEZONE", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -706,7 +1036,7 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		}
 		cursor.timeZone = nil
 		*currentState = stateCalendar
-	case string(model.SectionTokenVFreebusy):
+	case model.SectionTokenVFreebusy:
 		if *currentState != stateFreebusy || cursor.freeBusy == nil {
 			return fmt.Errorf("%w: END:VFREEBUSY", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -715,7 +1045,7 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		}
 		cursor.freeBusy = nil
 		*currentState = stateCalendar
-	case string(model.SectionTokenVAlarm):
+	case model.SectionTokenVAlarm:
 		if *currentState != stateAlarm || cursor.alarm == nil {
 			return fmt.Errorf("%w: END:VALARM", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -729,7 +1059,7 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		cursor.alarm = nil
 		*currentState = cursor.alarmParent
 		cursor.alarmParent = 0
-	case string(model.SectionTokenVJournal):
+	case model.SectionTokenVJournal:
 		if *currentState != stateJournal || cursor.journal == nil {
 			return fmt.Errorf("%w: END:VJOURNAL", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -738,7 +1068,7 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		}
 		cursor.journal = nil
 		*currentState = stateCalendar
-	case string(model.SectionTokenVTodo):
+	case model.SectionTokenVTodo:
 		if *currentState != stateTodo || cursor.todo == nil {
 			return fmt.Errorf("%w: END:VTODO", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -750,7 +1080,7 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		}
 		cursor.todo = nil
 		*currentState = stateCalendar
-	case string(model.SectionTokenVStandard):
+	case model.SectionTokenVStandard:
 		if *currentState != stateStandard || cursor.timeZone == nil || cursor.tzProp == nil {
 			return fmt.Errorf("%w: END:STANDARD", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -759,7 +1089,7 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		}
 		cursor.tzProp = nil
 		*currentState = stateTimezone
-	case string(model.SectionTokenVDaylight):
+	case model.SectionTokenVDaylight:
 		if *currentState != stateDaylight || cursor.timeZone == nil || cursor.tzProp == nil {
 			return fmt.Errorf("%w: END:DAYLIGHT", icalerr.ErrUnexpectedEndBlock)
 		}
@@ -769,7 +1099,7 @@ func (p *parser) handleEndBlock(endLineValue string, currentState *parserState, 
 		cursor.tzProp = nil
 		*currentState = stateTimezone
 	default:
-		return fmt.Errorf("%w: %s", icalerr.ErrTemplateInvalidEndBlock, endLineValue)
+		return fmt.Errorf("%w: %s", icalerr.ErrTemplateInvalidEndBlock, upperASCIIString(rawEnd))
 	}
 	return nil
 }

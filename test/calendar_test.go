@@ -1,12 +1,14 @@
 package test
 
 import (
+	"bytes"
 	_ "embed"
 	"errors"
 	"io"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/michael-gallo/simpleical/ical"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
@@ -77,6 +79,8 @@ var (
 	testBeginVCalendarTrailingWhitespaceInput string
 	//go:embed test_data/spec_gaps/valid_component_end_trailing_whitespace.ical
 	testComponentEndTrailingWhitespaceInput string
+	//go:embed test_data/calendar/valid_minimal_event.ical
+	testMinimalEventInput []byte
 )
 
 func TestParseCalendarSuccess(t *testing.T) {
@@ -530,4 +534,41 @@ func TestReadSingleEmptyReaderReturnsNoCalendarFound(t *testing.T) {
 	calendar, err := ical.ReadSingle(io.MultiReader())
 	require.ErrorIs(t, err, icalerr.ErrNoCalendarFound)
 	assert.Nil(t, calendar)
+}
+
+func TestReadSingleOneByteStreaming(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{"folded lines", testValidCalendarFoldedLinesInput},
+		{"carriage returns", testValidCalendarWithCarriageReturnsInput},
+		{"full calendar", testValidCalendarInput},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want, err := ical.ReadSingle(strings.NewReader(tc.input))
+			require.NoError(t, err)
+			got, err := ical.ReadSingle(iotest.OneByteReader(strings.NewReader(tc.input)))
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestReadSingleMinimalEventAllocations(t *testing.T) {
+	var r bytes.Reader
+	// Warm parser pool once.
+	r.Reset(testMinimalEventInput)
+	_, err := ical.ReadSingle(&r)
+	require.NoError(t, err)
+
+	allocs := testing.AllocsPerRun(100, func() {
+		r.Reset(testMinimalEventInput)
+		if _, err := ical.ReadSingle(&r); err != nil {
+			panic(err)
+		}
+	})
+	// Only Calendar, its Events slice, and the 3 retained string fields
+	// (ProdID, UID, Summary) should allocate.
+	assert.LessOrEqual(t, allocs, 5.0)
 }

@@ -22,14 +22,14 @@ func TestDateValueAllowed(t *testing.T) {
 
 func TestSetOnceTimePropertyWithParamsDateGating(t *testing.T) {
 	t.Parallel()
-	params := map[string]string{"VALUE": "DATE"}
+	params := paramList{{key: "VALUE", val: "DATE"}}
 
 	var start model.DateTime
-	require.NoError(t, setOnceTimePropertyWithParams(&start, "20070628", params, "DTSTART", "Event"))
+	require.NoError(t, setOnceTimeBytes(&start, []byte("20070628"), params, propDTStart, "DTSTART", "Event", nil))
 	assert.Equal(t, model.NewDate(time.Date(2007, 6, 28, 0, 0, 0, 0, time.UTC)), start)
 
 	var stamp model.DateTime
-	err := setOnceTimePropertyWithParams(&stamp, "20070628", params, "DTSTAMP", "Event")
+	err := setOnceTimeBytes(&stamp, []byte("20070628"), params, propDTStamp, "DTSTAMP", "Event", nil)
 	require.Error(t, err)
 	assert.True(t, stamp.IsZero())
 }
@@ -37,12 +37,13 @@ func TestSetOnceTimePropertyWithParamsDateGating(t *testing.T) {
 func TestAppendCommaSeparatedTimePropertyWithParams(t *testing.T) {
 	t.Parallel()
 	var dates []model.DateTime
-	require.NoError(t, appendCommaSeparatedTimePropertyWithParams(
+	require.NoError(t, appendCommaSeparatedTimeBytes(
 		&dates,
-		"19960402T010000Z,19960403T010000Z,19960404T010000Z",
+		[]byte("19960402T010000Z,19960403T010000Z,19960404T010000Z"),
 		nil,
 		"EXDATE",
 		"Event",
+		nil,
 	))
 	assert.Equal(t, []model.DateTime{
 		model.NewUTCDateTime(time.Date(1996, 4, 2, 1, 0, 0, 0, time.UTC)),
@@ -57,36 +58,36 @@ func TestParseRecurrenceIDRange(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 
-	got, err = parseRecurrenceIDRange(map[string]string{model.ParamRange: "THISANDFUTURE"})
+	got, err = parseRecurrenceIDRange(paramList{{key: model.ParamRange, val: "THISANDFUTURE"}})
 	require.NoError(t, err)
 	assert.Equal(t, "THISANDFUTURE", got)
 
-	_, err = parseRecurrenceIDRange(map[string]string{model.ParamRange: "THISANDPRIOR"})
+	_, err = parseRecurrenceIDRange(paramList{{key: model.ParamRange, val: "THISANDPRIOR"}})
 	require.ErrorIs(t, err, icalerr.ErrInvalidEnumValue)
 }
 
 func TestParsePeriodRejectsNonPositiveDuration(t *testing.T) {
 	t.Parallel()
-	_, err := parsePeriod("19970101T180000Z/PT0S", nil, model.PropFreeBusy)
+	_, err := parsePeriodBytes([]byte("19970101T180000Z/PT0S"), nil, model.PropFreeBusy, nil)
 	require.ErrorIs(t, err, icalerr.ErrPositiveDurationRequired)
 
-	_, err = parsePeriod("19970101T180000Z/-PT1H", nil, model.PropFreeBusy)
+	_, err = parsePeriodBytes([]byte("19970101T180000Z/-PT1H"), nil, model.PropFreeBusy, nil)
 	require.ErrorIs(t, err, icalerr.ErrPositiveDurationRequired)
 
-	p, err := parsePeriod("19970101T180000Z/PT1H", nil, model.PropFreeBusy)
+	p, err := parsePeriodBytes([]byte("19970101T180000Z/PT1H"), nil, model.PropFreeBusy, nil)
 	require.NoError(t, err)
 	assert.Equal(t, model.Duration{Exact: time.Hour}, p.Duration)
 }
 
 func TestParsePeriodRejectsEndNotAfterStart(t *testing.T) {
 	t.Parallel()
-	_, err := parsePeriod("19970101T180000Z/19970101T180000Z", nil, model.PropFreeBusy)
+	_, err := parsePeriodBytes([]byte("19970101T180000Z/19970101T180000Z"), nil, model.PropFreeBusy, nil)
 	require.ErrorIs(t, err, icalerr.ErrPeriodEndNotAfterStart)
 
-	_, err = parsePeriod("19970102T070000Z/19970101T180000Z", nil, model.PropFreeBusy)
+	_, err = parsePeriodBytes([]byte("19970102T070000Z/19970101T180000Z"), nil, model.PropFreeBusy, nil)
 	require.ErrorIs(t, err, icalerr.ErrPeriodEndNotAfterStart)
 
-	p, err := parsePeriod("19970101T180000Z/19970102T070000Z", nil, model.PropFreeBusy)
+	p, err := parsePeriodBytes([]byte("19970101T180000Z/19970102T070000Z"), nil, model.PropFreeBusy, nil)
 	require.NoError(t, err)
 	assert.True(t, p.End.Time.After(p.Start.Time))
 }

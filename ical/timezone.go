@@ -1,8 +1,9 @@
 package ical
 
 import (
+	"bytes"
 	"fmt"
-	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icaldur"
@@ -13,99 +14,132 @@ import (
 
 const timezoneLocation = "TimeZone"
 
-// parseTimezoneProperty parses a single property line and adds it to the provided timezone.
-func parseTimezoneProperty(propertyName string, value string, params map[string]string, currentState parserState, timezone *model.TimeZone) error {
-	// Handle sub-components (STANDARD and DAYLIGHT)
-	if currentState == stateStandard || currentState == stateDaylight {
-		var tzProp *model.TimeZoneProperty
-		if currentState == stateStandard {
-			tzProp = &timezone.Standard[len(timezone.Standard)-1]
-		} else {
-			tzProp = &timezone.Daylight[len(timezone.Daylight)-1]
-		}
-		return parseTimeZonePropertySubComponent(propertyName, value, params, tzProp)
+// wholeHourOffsets holds static constants for whole-hour UTC offsets (-1200..+1400)
+// so common VTIMEZONE TZOFFSETFROM/TZOFFSETTO lines do not allocate strings.
+var (
+	posHourOffsets = [...]model.UTCOffset{
+		"+0000", "+0100", "+0200", "+0300", "+0400",
+		"+0500", "+0600", "+0700", "+0800", "+0900",
+		"+1000", "+1100", "+1200", "+1300", "+1400",
 	}
+	negHourOffsets = [...]model.UTCOffset{
+		"", "-0100", "-0200", "-0300", "-0400",
+		"-0500", "-0600", "-0700", "-0800", "-0900",
+		"-1000", "-1100", "-1200",
+	}
+)
 
-	// Handle timezone-level properties
-	switch propertyName {
-	case model.PropTZID:
-		return setOnceProperty(&timezone.TimeZoneID, value, propertyName, timezoneLocation)
-	case model.PropLastModified:
-		return setOnceUTCTimePropertyWithParams(&timezone.LastMod, value, params, propertyName, timezoneLocation)
-	case model.PropTZURL:
-		parsedURL, err := url.Parse(value)
+// parseUTCOffsetBytes validates [+/-]HHMM[SS] from bytes and returns a static
+// constant for common whole-hour offsets.
+func parseUTCOffsetBytes(value []byte) (model.UTCOffset, error) {
+	if err := icaldur.ValidateUTCOffsetBytes(value); err != nil {
+		return "", err
+	}
+	if len(value) == 5 && value[3] == '0' && value[4] == '0' {
+		hour := int(value[1]-'0')*10 + int(value[2]-'0')
+		if value[0] == '+' && hour < len(posHourOffsets) {
+			return posHourOffsets[hour], nil
+		}
+		if value[0] == '-' && hour > 0 && hour < len(negHourOffsets) {
+			return negHourOffsets[hour], nil
+		}
+	}
+	return model.UTCOffset(value), nil
+}
+
+// parseTimezoneProperty parses a single property line and adds it to the provided timezone.
+func parseTimezoneProperty(id propID, propertyName string, value []byte, params paramList, timezone *model.TimeZone) error {
+	switch id { //nolint:exhaustive // timezone handles its RFC 5545 properties; others delegate to parseExtensionProperty
+	case propTZID:
+		return setOnceProperty(&timezone.TimeZoneID, string(value), propertyName, timezoneLocation)
+	case propLastModified:
+		return setOnceUTCTimeBytes(&timezone.LastMod, value, params, id, propertyName, timezoneLocation)
+	case propTZURL:
+		parsedURL, err := parseURIBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&timezone.TimeZoneURL, parsedURL, propertyName, timezoneLocation)
 	default:
-		return parseExtensionProperty(&timezone.XProp, &timezone.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&timezone.XProp, &timezone.IANAProp, id, propertyName, value, params)
 	}
 }
 
 // parseTimeZonePropertySubComponent parses a single property line for STANDARD or DAYLIGHT sub-components.
-func parseTimeZonePropertySubComponent(propertyName string, value string, params map[string]string, tzProp *model.TimeZoneProperty) error {
-	switch propertyName {
-	case model.PropTZOffsetFrom:
-		offset, err := icaldur.ParseUTCOffset(value)
+func parseTimeZonePropertySubComponent(id propID, propertyName string, value []byte, params paramList, tzProp *model.TimeZoneProperty) error {
+	switch id { //nolint:exhaustive // observance handles its RFC 5545 properties; others delegate to parseExtensionProperty
+	case propTZOffsetFrom:
+		offset, err := parseUTCOffsetBytes(value)
 		if err != nil {
-			return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, timezoneLocation, propertyName, err)
+			return errParseComponent(timezoneLocation, propertyName, err)
 		}
-		return setOnceProperty(&tzProp.TimeZoneOffsetFrom, model.UTCOffset(offset), propertyName, timezoneLocation)
-	case model.PropTZOffsetTo:
-		offset, err := icaldur.ParseUTCOffset(value)
+		return setOnceProperty(&tzProp.TimeZoneOffsetFrom, offset, propertyName, timezoneLocation)
+	case propTZOffsetTo:
+		offset, err := parseUTCOffsetBytes(value)
 		if err != nil {
-			return fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, timezoneLocation, propertyName, err)
+			return errParseComponent(timezoneLocation, propertyName, err)
 		}
-		return setOnceProperty(&tzProp.TimeZoneOffsetTo, model.UTCOffset(offset), propertyName, timezoneLocation)
-	case model.PropDTStart:
-		parsedTime, err := parseTimezoneLocalTime(value, propertyName, params)
+		return setOnceProperty(&tzProp.TimeZoneOffsetTo, offset, propertyName, timezoneLocation)
+	case propDTStart:
+		parsedTime, err := parseTimezoneLocalTimeBytes(value, propertyName, params)
 		if err != nil {
 			return err
 		}
-		return setOnceProperty(&tzProp.DTStart, parsedTime, propertyName, timezoneLocation)
-	case model.PropComment:
-		return appendTextProperty(&tzProp.Comment, value, params)
-	case model.PropRDate:
-		dates := tzProp.Rdate // set only once every value is known to be valid
-		for part := range strings.SplitSeq(value, ",") {
-			parsedTime, err := parseTimezoneLocalTime(part, propertyName, params)
+		if !tzProp.DTStart.IsZero() {
+			return errDuplicateProperty(propertyName, timezoneLocation)
+		}
+		tzProp.DTStart = parsedTime
+		return nil
+	case propComment:
+		return appendTextBytes(&tzProp.Comment, value, params)
+	case propRDate:
+		dates := slices.Grow(tzProp.Rdate, bytes.Count(value, []byte{','})+1) // set only once every value is valid
+		rest := value
+		for {
+			part, after, more := bytes.Cut(rest, []byte{','})
+			parsedTime, err := parseTimezoneLocalTimeBytes(part, propertyName, params)
 			if err != nil {
 				return err
 			}
 			dates = append(dates, parsedTime)
+			if !more {
+				break
+			}
+			rest = after
 		}
 		tzProp.Rdate = dates
-	case model.PropTZName:
-		return appendTextProperty(&tzProp.TimeZoneName, value, params)
-	case model.PropRRule:
-		rule, err := rrule.ParseRRule(value)
+	case propTZName:
+		return appendTextBytes(&tzProp.TimeZoneName, value, params)
+	case propRRule:
+		rule, err := rrule.ParseRRule(string(value))
 		if err != nil {
 			return fmt.Errorf("%w: %s", icalerr.ErrInvalidTimezoneProperty, err.Error())
 		}
 		return setOnceProperty(&tzProp.RRule, rule, propertyName, timezoneLocation)
-	case model.PropExDate:
+	case propExDate:
 		// Section 3.8.5.1 permits EXDATE here. Keep it as raw data
 		// because TimeZoneProperty has no dedicated field.
-		appendExtensionProperty(&tzProp.XProp, &tzProp.IANAProp, propertyName, value, params)
+		appendExtensionProperty(&tzProp.XProp, &tzProp.IANAProp, id, propertyName, value, params)
 	default:
-		return parseExtensionProperty(&tzProp.XProp, &tzProp.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&tzProp.XProp, &tzProp.IANAProp, id, propertyName, value, params)
 	}
 	return nil
 }
 
-// parseTimezoneLocalTime parses DTSTART/RDATE values for STANDARD/DAYLIGHT.
+// parseTimezoneLocalTimeBytes parses DTSTART/RDATE values for STANDARD/DAYLIGHT.
 // RFC 5545 requires these to be local wall-time values (no trailing "Z").
-func parseTimezoneLocalTime(value, propertyName string, params map[string]string) (model.DateTime, error) {
-	if _, ok := params[model.ParamTZID]; ok {
-		return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired
+func parseTimezoneLocalTimeBytes(value []byte, propertyName string, params paramList) (model.DateTime, error) {
+	if len(params) > 0 {
+		if _, ok := params.get(model.ParamTZID); ok {
+			return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired
+		}
+		if kind, ok := params.get(model.ParamValue); ok && kind != valueTypeDateTime && !strings.EqualFold(kind, valueTypeDateTime) {
+			return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired
+		}
 	}
-	if kind, ok := params[model.ParamValue]; ok && !strings.EqualFold(kind, "DATE-TIME") {
-		return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired
-	}
-	temporal, err := icaldur.ParseTemporalDateTime(value)
+	temporal, err := icaldur.ParseTemporalDateTimeBytes(value)
 	if err != nil {
-		return model.DateTime{}, fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, timezoneLocation, propertyName, err)
+		return model.DateTime{}, errParseComponent(timezoneLocation, propertyName, err)
 	}
 	if temporal.Form == icaldur.FormUTC {
 		return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired

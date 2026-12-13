@@ -11,62 +11,62 @@ import (
 const todoLocation = "Todo"
 
 // parseTodoProperty parses a single iCalendar TODO property line and applies it to the provided Todo.
-func parseTodoProperty(propertyName string, value string, params map[string]string, todo *model.Todo) error {
-	switch propertyName {
-	case model.PropDTStamp:
-		return setOnceUTCTimePropertyWithParams(&todo.DTStamp, value, params, propertyName, todoLocation)
-	case model.PropUID:
-		return setOnceUID(&todo.UID, value, todoLocation)
-	case model.PropClass:
-		class, err := parseClass(value)
+func (p *parser) parseTodoProperty(id propID, propertyName string, value []byte, params paramList, todo *model.Todo) error {
+	switch id { //nolint:exhaustive // todo handles its RFC 5545 properties; others delegate to parseExtensionProperty
+	case propDTStamp:
+		return setOnceUTCTimeBytes(&todo.DTStamp, value, params, id, propertyName, todoLocation)
+	case propUID:
+		return setOnceUIDBytes(&todo.UID, value, todoLocation)
+	case propClass:
+		class, err := parseClassBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&todo.Class, class, propertyName, todoLocation)
-	case model.PropCompleted:
-		return setOnceUTCTimePropertyWithParams(&todo.Completed, value, params, propertyName, todoLocation)
-	case model.PropCreated:
-		return setOnceUTCTimePropertyWithParams(&todo.Created, value, params, propertyName, todoLocation)
-	case model.PropDescription:
-		return setOnceTextProperty(&todo.Description, value, params, propertyName, todoLocation)
-	case model.PropDTStart:
-		return setOnceTimePropertyWithParams(&todo.DTStart, value, params, propertyName, todoLocation)
-	case model.PropDue:
+	case propCompleted:
+		return setOnceUTCTimeBytes(&todo.Completed, value, params, id, propertyName, todoLocation)
+	case propCreated:
+		return setOnceUTCTimeBytes(&todo.Created, value, params, id, propertyName, todoLocation)
+	case propDescription:
+		return setOnceTextBytes(&todo.Description, value, params, propertyName, todoLocation)
+	case propDTStart:
+		return setOnceTimeBytes(&todo.DTStart, value, params, id, propertyName, todoLocation, &p.sawLocalTZ)
+	case propDue:
 		if !todo.Duration.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDue
 		}
-		return setOnceTimePropertyWithParams(&todo.Due, value, params, propertyName, todoLocation)
-	case model.PropDuration:
+		return setOnceTimeBytes(&todo.Due, value, params, id, propertyName, todoLocation, &p.sawLocalTZ)
+	case propDuration:
 		if !todo.Due.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDue
 		}
-		return setOncePositiveDurationProperty(&todo.Duration, value, propertyName, todoLocation)
+		return setOncePositiveDurationBytes(&todo.Duration, value, propertyName, todoLocation)
 
-	case model.PropGeo:
+	case propGeo:
 		if todo.Geo != nil {
-			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, todoLocation)
+			return errDuplicateProperty(propertyName, todoLocation)
 		}
-		geo, err := parseGeo(value)
+		geo, err := parseGeoBytes(value)
 		if err != nil {
 			return err
 		}
 		todo.Geo = &geo
-	case model.PropLastModified:
-		return setOnceUTCTimePropertyWithParams(&todo.LastModified, value, params, propertyName, todoLocation)
-	case model.PropLocation:
-		return setOnceTextProperty(&todo.Location, value, params, propertyName, todoLocation)
-	case model.PropOrganizer:
-		organizer, err := parseOrganizer(value, params)
+	case propLastModified:
+		return setOnceUTCTimeBytes(&todo.LastModified, value, params, id, propertyName, todoLocation)
+	case propLocation:
+		return setOnceTextBytes(&todo.Location, value, params, propertyName, todoLocation)
+	case propOrganizer:
+		organizer, err := parseOrganizerBytes(value, params)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&todo.Organizer, organizer, propertyName, todoLocation)
-	case model.PropPercentComplete:
-		return setOnceBoundedInt(&todo.PercentComplete, value, 0, 100, icalerr.ErrInvalidPercentComplete, propertyName, todoLocation)
-	case model.PropPriority:
-		return setOnceBoundedInt(&todo.Priority, value, 0, 9, icalerr.ErrInvalidPriority, propertyName, todoLocation)
-	case model.PropRecurrenceID:
-		if err := setOnceTimePropertyWithParams(&todo.RecurrenceID, value, params, propertyName, todoLocation); err != nil {
+	case propPercentComplete:
+		return setOnceBoundedIntBytes(&todo.PercentComplete, value, 0, 100, icalerr.ErrInvalidPercentComplete, propertyName, todoLocation)
+	case propPriority:
+		return setOnceBoundedIntBytes(&todo.Priority, value, 0, 9, icalerr.ErrInvalidPriority, propertyName, todoLocation)
+	case propRecurrenceID:
+		if err := setOnceTimeBytes(&todo.RecurrenceID, value, params, id, propertyName, todoLocation, &p.sawLocalTZ); err != nil {
 			return err
 		}
 		rangeParam, err := parseRecurrenceIDRange(params)
@@ -75,60 +75,61 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 			return err
 		}
 		todo.RecurrenceIDRange = rangeParam
+		p.sawRecurrenceID = true
 		return nil
-	case model.PropSequence:
-		return setOnceIntProperty(&todo.Sequence, value, propertyName, todoLocation)
-	case model.PropStatus:
-		status, err := parseTodoStatus(value)
+	case propSequence:
+		return setOnceIntBytes(&todo.Sequence, value, propertyName, todoLocation)
+	case propStatus:
+		status, err := parseTodoStatusBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&todo.Status, status, propertyName, todoLocation)
-	case model.PropSummary:
-		return setOnceTextProperty(&todo.Summary, value, params, propertyName, todoLocation)
-	case model.PropRRule:
-		rule, err := rrule.ParseRRule(value)
+	case propSummary:
+		return setOnceTextBytes(&todo.Summary, value, params, propertyName, todoLocation)
+	case propRRule:
+		rule, err := rrule.ParseRRule(string(value))
 		if err != nil {
 			return fmt.Errorf("%w: %w", icalerr.ErrInvalidRRule, err)
 		}
 		return setOnceProperty(&todo.RRule, rule, propertyName, todoLocation)
-	case model.PropTransp:
+	case propTransp:
 		return icalerr.ErrTodoTranspNotAllowed
-	case model.PropURL:
-		return setOnceProperty(&todo.URL, value, propertyName, todoLocation)
+	case propURL:
+		return setOnceProperty(&todo.URL, string(value), propertyName, todoLocation)
 
 	// Repeatable properties
-	case model.PropAttach:
-		attachment, err := parseAttachment(value, params)
+	case propAttach:
+		attachment, err := parseAttachmentBytes(value, params)
 		if err != nil {
 			return err
 		}
-		todo.Attach = append(todo.Attach, *attachment)
+		todo.Attach = append(todo.Attach, attachment)
 		return nil
-	case model.PropAttendee:
-		attendee, err := parseAttendee(value, params)
+	case propAttendee:
+		attendee, err := parseAttendeeBytes(value, params)
 		if err != nil {
 			return err
 		}
-		todo.Attendees = append(todo.Attendees, *attendee)
-	case model.PropCategories:
-		return appendTextListProperty(&todo.Categories, value)
-	case model.PropComment:
-		return appendTextProperty(&todo.Comment, value, params)
-	case model.PropContact:
-		return appendTextProperty(&todo.Contacts, value, params)
-	case model.PropExDate:
-		return appendCommaSeparatedTimePropertyWithParams(&todo.ExceptionDates, value, params, propertyName, todoLocation)
-	case model.PropRequestStatus:
-		todo.RequestStatus = append(todo.RequestStatus, value)
-	case model.PropRelatedTo:
-		return appendRelatedToProperty(&todo.Related, value, params)
-	case model.PropResources:
-		return appendTextListProperty(&todo.Resources, value)
-	case model.PropRDate:
-		return appendRDateProperty(&todo.Rdate, value, params, propertyName, todoLocation)
+		todo.Attendees = append(todo.Attendees, attendee)
+	case propCategories:
+		return appendTextListBytes(&todo.Categories, value)
+	case propComment:
+		return appendTextBytes(&todo.Comment, value, params)
+	case propContact:
+		return appendTextBytes(&todo.Contacts, value, params)
+	case propExDate:
+		return appendCommaSeparatedTimeBytes(&todo.ExceptionDates, value, params, propertyName, todoLocation, &p.sawLocalTZ)
+	case propRequestStatus:
+		todo.RequestStatus = append(todo.RequestStatus, string(value))
+	case propRelatedTo:
+		return appendRelatedToBytes(&todo.Related, value, params)
+	case propResources:
+		return appendTextListBytes(&todo.Resources, value)
+	case propRDate:
+		return appendRDateBytes(&todo.Rdate, value, params, propertyName, todoLocation, &p.sawLocalTZ)
 	default:
-		return parseExtensionProperty(&todo.XProp, &todo.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&todo.XProp, &todo.IANAProp, id, propertyName, value, params)
 	}
 	return nil
 }

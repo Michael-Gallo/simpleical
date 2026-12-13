@@ -10,93 +10,100 @@ import (
 
 const alarmLocation = "Alarm"
 
-// propAcknowledged is the ACKNOWLEDGED property that RFC 9074 section 6 adds to VALARM.
-const propAcknowledged = "ACKNOWLEDGED"
-
 // parseAlarmProperty parses a single property line and adds it to the provided alarm.
-func parseAlarmProperty(propertyName string, value string, params map[string]string, alarm *model.Alarm) error {
-	switch propertyName {
-	case model.PropAction:
-		action, err := parseAlarmAction(value)
+func parseAlarmProperty(id propID, propertyName string, value []byte, params paramList, alarm *model.Alarm) error {
+	switch id { //nolint:exhaustive // alarm handles its RFC 5545 + RFC 9074 properties; others reject RFC props or store extensions
+	case propAction:
+		action, err := parseAlarmActionBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&alarm.Action, action, propertyName, alarmLocation)
-	case model.PropTrigger:
+	case propTrigger:
 		if alarm.Trigger.Duration != nil || alarm.Trigger.Absolute != nil {
-			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, alarmLocation)
+			return errDuplicateProperty(propertyName, alarmLocation)
 		}
-		trigger, err := parseTrigger(value, params)
+		trigger, err := parseTriggerBytes(value, params)
 		if err != nil {
 			return err
 		}
 		alarm.Trigger = trigger
 		return nil
-	case model.PropAttach:
-		attachment, err := parseAttachment(value, params)
+	case propAttach:
+		attachment, err := parseAttachmentBytes(value, params)
 		if err != nil {
 			return err
 		}
-		alarm.Attach = append(alarm.Attach, *attachment)
+		alarm.Attach = append(alarm.Attach, attachment)
 		return nil
-	case model.PropDuration:
-		return setOncePositiveDurationProperty(&alarm.Duration, value, propertyName, alarmLocation)
-	case model.PropDescription:
-		return setOnceTextProperty(&alarm.Description, value, params, propertyName, alarmLocation)
-	case model.PropRepeat:
-		return setOnceIntPtrProperty(&alarm.Repeat, value, propertyName, alarmLocation)
-	case model.PropSummary:
-		return setOnceTextProperty(&alarm.Summary, value, params, propertyName, alarmLocation)
-	case model.PropAttendee:
-		attendee, err := parseAttendee(value, params)
+	case propDuration:
+		return setOncePositiveDurationBytes(&alarm.Duration, value, propertyName, alarmLocation)
+	case propDescription:
+		return setOnceTextBytes(&alarm.Description, value, params, propertyName, alarmLocation)
+	case propRepeat:
+		return setOnceIntPtrBytes(&alarm.Repeat, value, propertyName, alarmLocation)
+	case propSummary:
+		return setOnceTextBytes(&alarm.Summary, value, params, propertyName, alarmLocation)
+	case propAttendee:
+		attendee, err := parseAttendeeBytes(value, params)
 		if err != nil {
 			return err
 		}
-		alarm.Attendees = append(alarm.Attendees, *attendee)
-	case model.PropUID, propAcknowledged:
+		alarm.Attendees = append(alarm.Attendees, attendee)
+	case propUID, propAcknowledged:
 		// RFC 9074 sections 4 and 6: OPTIONAL, but MUST NOT occur more than once.
 		if hasExtensionProperty(alarm.IANAProp, propertyName) {
-			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, alarmLocation)
+			return errDuplicateProperty(propertyName, alarmLocation)
 		}
 		fallthrough
-	case model.PropRelatedTo:
+	case propRelatedTo:
 		// RFC 9074 section 5 also permits repeated RELATED-TO properties.
-		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, propertyName, value, params)
+		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, id, propertyName, value, params)
 	default:
-		if isRFCDefinedProperty(propertyName) {
+		if id != propXExtension && isRFCDefined(id) {
 			return fmt.Errorf("%w: %s", icalerr.ErrPropertyNotAllowedInAlarm, propertyName)
 		}
-		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, propertyName, value, params)
+		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, id, propertyName, value, params)
 	}
 	return nil
 }
 
-// parseTrigger defaults to DURATION. Absolute triggers require VALUE=DATE-TIME
+// parseTriggerBytes defaults to DURATION. Absolute triggers require VALUE=DATE-TIME
 // and cannot specify RELATED, including an explicit START (RFC 5545 3.8.6.3).
-func parseTrigger(value string, params map[string]string) (model.Trigger, error) {
-	kind, explicit := params[model.ParamValue]
-	raw, hasRelated := params[model.ParamRelated]
-	if strings.EqualFold(kind, "DATE-TIME") {
+func parseTriggerBytes(value []byte, params paramList) (model.Trigger, error) {
+	if len(params) == 0 {
+		dur, err := parseDurationBytes(value)
+		if err != nil {
+			return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
+		}
+		return model.Trigger{Duration: &dur, Related: model.TriggerRelatedStart}, nil
+	}
+	kind, explicit := params.get(model.ParamValue)
+	raw, hasRelated := params.get(model.ParamRelated)
+	if kind == valueTypeDateTime || strings.EqualFold(kind, valueTypeDateTime) {
 		if hasRelated {
 			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
 		}
-		dt, err := parseUTCDateTimeValue(value, params, model.PropTrigger)
+		dt, err := parseUTCDateTimeBytes(value, params, propTrigger, model.PropTrigger)
 		if err != nil {
 			return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
 		}
 		return model.Trigger{Absolute: &dt, Related: model.TriggerRelatedStart}, nil
 	}
-	if explicit && !strings.EqualFold(kind, "DURATION") {
+	if explicit && kind != valueTypeDuration && !strings.EqualFold(kind, valueTypeDuration) {
 		return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
 	}
 	related := model.TriggerRelatedStart
 	if hasRelated {
-		related = model.TriggerRelated(strings.ToUpper(raw))
-		if related != model.TriggerRelatedStart && related != model.TriggerRelatedEnd {
+		if raw == string(model.TriggerRelatedStart) || strings.EqualFold(raw, string(model.TriggerRelatedStart)) {
+			related = model.TriggerRelatedStart
+		} else if raw == string(model.TriggerRelatedEnd) || strings.EqualFold(raw, string(model.TriggerRelatedEnd)) {
+			related = model.TriggerRelatedEnd
+		} else {
 			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
 		}
 	}
-	dur, err := parseDuration(value)
+	dur, err := parseDurationBytes(value)
 	if err != nil {
 		return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
 	}

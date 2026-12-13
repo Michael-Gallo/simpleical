@@ -1,31 +1,31 @@
 package ical
 
 import (
-	"cmp"
-
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
 )
 
 // parseCalendarProperty parses a single property line and sets its value in the provided vcalendar.
-func parseCalendarProperty(propertyName string, value string, params map[string]string, calendar *model.Calendar) error {
-	switch propertyName {
-	case model.PropVersion:
-		if err := checkVersion(value); err != nil {
+func parseCalendarProperty(id propID, propertyName string, value []byte, params paramList, calendar *model.Calendar) error {
+	switch id { //nolint:exhaustive // calendar only handles envelope properties; others delegate to parseExtensionProperty
+	case propVersion:
+		version, err := parseVersionBytes(value)
+		if err != nil {
 			return err
 		}
-		return setOnceProperty(&calendar.Version, value, propertyName, "VCALENDAR")
-	case model.PropProdID:
-		return setOnceProperty(&calendar.ProdID, value, propertyName, "VCALENDAR")
-	case model.PropCalscale:
-		if err := checkCalscale(value); err != nil {
+		return setOnceProperty(&calendar.Version, version, propertyName, calendarLocation)
+	case propProdID:
+		return setOnceProperty(&calendar.ProdID, string(value), propertyName, calendarLocation)
+	case propCalscale:
+		calscale, err := parseCalscaleBytes(value)
+		if err != nil {
 			return err
 		}
-		return setOnceProperty(&calendar.CalScale, value, propertyName, "VCALENDAR")
-	case model.PropMethod:
-		return setOnceProperty(&calendar.Method, value, propertyName, "VCALENDAR")
+		return setOnceProperty(&calendar.CalScale, calscale, propertyName, calendarLocation)
+	case propMethod:
+		return setOnceProperty(&calendar.Method, internMethodBytes(value), propertyName, calendarLocation)
 	default:
-		return parseExtensionProperty(&calendar.XProp, &calendar.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&calendar.XProp, &calendar.IANAProp, id, propertyName, value, params)
 	}
 }
 
@@ -59,30 +59,54 @@ func validateEvents(calendar *model.Calendar, report componentErrorFunc) error {
 	return nil
 }
 
-// walkDates invokes fn for each DateTime in dates.
-func walkDates(dates []model.DateTime, fn func(model.DateTime) error) error {
-	for _, dt := range dates {
-		if err := fn(dt); err != nil {
+// tzidChecker reports whether a DateTime with DateTimeFormLocalTZ references a
+// defined VTIMEZONE in the calendar, avoiding map creation for 0 or 1 timezones.
+type tzidChecker struct {
+	single string
+	set    map[string]struct{}
+}
+
+// check validates one DateTime by pointer to avoid copying 48-byte values.
+func (c *tzidChecker) check(dt *model.DateTime) error {
+	if dt.Form != model.DateTimeFormLocalTZ {
+		return nil
+	}
+	if c.set != nil {
+		if _, ok := c.set[dt.TZID]; !ok {
+			return icalerr.ErrUnknownTZID
+		}
+		return nil
+	}
+	if c.single == "" || dt.TZID != c.single {
+		return icalerr.ErrUnknownTZID
+	}
+	return nil
+}
+
+// checkSlice validates every DateTime in dates, short-circuiting on the first error.
+func (c *tzidChecker) checkSlice(dates []model.DateTime) error {
+	for i := range dates {
+		if err := c.check(&dates[i]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// walkRDates invokes fn for each DateTime embedded in recurrence dates
-// (DATE-TIME values and PERIOD start/end).
-func walkRDates(rdates []model.RecurrenceDate, fn func(model.DateTime) error) error {
-	for _, rd := range rdates {
+// checkRDates validates every DateTime embedded in recurrence dates.
+func (c *tzidChecker) checkRDates(rdates []model.RecurrenceDate) error {
+	for i := range rdates {
+		rd := &rdates[i]
 		if rd.DateTime != nil {
-			if err := fn(*rd.DateTime); err != nil {
+			if err := c.check(rd.DateTime); err != nil {
 				return err
 			}
 		}
 		if rd.Period != nil {
-			if err := fn(rd.Period.Start); err != nil {
+			if err := c.check(&rd.Period.Start); err != nil {
 				return err
 			}
-			if err := fn(rd.Period.End); err != nil {
+			if err := c.check(&rd.Period.End); err != nil {
 				return err
 			}
 		}
@@ -92,67 +116,94 @@ func walkRDates(rdates []model.RecurrenceDate, fn func(model.DateTime) error) er
 
 // validateCalendarTZIDs ensures VTIMEZONE TZIDs are unique and every LocalTZ
 // DateTime references a defined VTIMEZONE.
-func validateCalendarTZIDs(calendar *model.Calendar, report componentErrorFunc) error {
-	tzids := make(map[string]struct{}, len(calendar.TimeZones))
-	for i := range calendar.TimeZones {
-		id := calendar.TimeZones[i].TimeZoneID
-		if id == "" {
-			continue // already reported by validateTimeZone
-		}
-		if _, exists := tzids[id]; exists {
-			if err := report(stateTimezone, i, icalerr.ErrDuplicateTimezoneTZID); err != nil {
-				return err
+func validateCalendarTZIDs(calendar *model.Calendar, sawLocalTZ bool, report componentErrorFunc) error {
+	var checker tzidChecker
+	switch len(calendar.TimeZones) {
+	case 0:
+		// No VTIMEZONE definitions.
+	case 1:
+		checker.single = calendar.TimeZones[0].TimeZoneID
+	default:
+		tzids := make(map[string]struct{}, len(calendar.TimeZones))
+		for i := range calendar.TimeZones {
+			id := calendar.TimeZones[i].TimeZoneID
+			if id == "" {
+				continue // already reported by validateTimeZone
 			}
+			if _, exists := tzids[id]; exists {
+				if err := report(stateTimezone, i, icalerr.ErrDuplicateTimezoneTZID); err != nil {
+					return err
+				}
+			}
+			tzids[id] = struct{}{}
 		}
-		tzids[id] = struct{}{}
+		checker.set = tzids
 	}
 
-	check := func(dt model.DateTime) error {
-		if dt.Form != model.DateTimeFormLocalTZ {
-			return nil
-		}
-		if _, ok := tzids[dt.TZID]; !ok {
-			return icalerr.ErrUnknownTZID
-		}
+	if !sawLocalTZ {
 		return nil
 	}
 
 	for i := range calendar.Events {
 		e := &calendar.Events[i]
-		err := cmp.Or(
-			walkDates([]model.DateTime{e.DTStamp, e.Start, e.Created, e.LastModified, e.RecurrenceID, e.End}, check),
-			walkDates(e.ExceptionDates, check),
-			walkRDates(e.Rdate, check),
-		)
+		err := checker.check(&e.Start)
+		if err == nil {
+			err = checker.check(&e.End)
+		}
+		if err == nil {
+			err = checker.check(&e.RecurrenceID)
+		}
+		if err == nil && len(e.ExceptionDates) > 0 {
+			err = checker.checkSlice(e.ExceptionDates)
+		}
+		if err == nil && len(e.Rdate) > 0 {
+			err = checker.checkRDates(e.Rdate)
+		}
 		if err := report(stateEvent, i, err); err != nil {
 			return err
 		}
 	}
 	for i := range calendar.Todos {
 		t := &calendar.Todos[i]
-		err := cmp.Or(
-			walkDates([]model.DateTime{t.DTStamp, t.Completed, t.Created, t.DTStart, t.Due, t.LastModified, t.RecurrenceID}, check),
-			walkDates(t.ExceptionDates, check),
-			walkRDates(t.Rdate, check),
-		)
+		err := checker.check(&t.DTStart)
+		if err == nil {
+			err = checker.check(&t.Due)
+		}
+		if err == nil {
+			err = checker.check(&t.RecurrenceID)
+		}
+		if err == nil && len(t.ExceptionDates) > 0 {
+			err = checker.checkSlice(t.ExceptionDates)
+		}
+		if err == nil && len(t.Rdate) > 0 {
+			err = checker.checkRDates(t.Rdate)
+		}
 		if err := report(stateTodo, i, err); err != nil {
 			return err
 		}
 	}
 	for i := range calendar.Journals {
 		j := &calendar.Journals[i]
-		err := cmp.Or(
-			walkDates([]model.DateTime{j.DTStamp, j.Created, j.DTStart, j.LastModified, j.RecurrenceID}, check),
-			walkDates(j.ExceptionDates, check),
-			walkRDates(j.Rdate, check),
-		)
+		err := checker.check(&j.DTStart)
+		if err == nil {
+			err = checker.check(&j.RecurrenceID)
+		}
+		if err == nil && len(j.ExceptionDates) > 0 {
+			err = checker.checkSlice(j.ExceptionDates)
+		}
+		if err == nil && len(j.Rdate) > 0 {
+			err = checker.checkRDates(j.Rdate)
+		}
 		if err := report(stateJournal, i, err); err != nil {
 			return err
 		}
 	}
 	for i := range calendar.FreeBusys {
 		fb := &calendar.FreeBusys[i]
-		err := walkDates([]model.DateTime{fb.DTStamp, fb.DTStart, fb.DTEnd}, check)
+		err := checker.check(&fb.DTStart)
+		if err == nil {
+			err = checker.check(&fb.DTEnd)
+		}
 		if err := report(stateFreebusy, i, err); err != nil {
 			return err
 		}

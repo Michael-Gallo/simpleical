@@ -11,8 +11,11 @@ import (
 func TestAppendExtensionProperty(t *testing.T) {
 	var xProp, ianaProp []model.ExtensionProperty
 
-	params := map[string]string{"VALUE": "URI", "FMTTYPE": "audio/basic"}
-	appendExtensionProperty(&xProp, &ianaProp, "X-ABC-MMSUBJ", "http://example.org/a.au", params)
+	params := paramList{
+		{key: "VALUE", val: "URI"},
+		{key: "FMTTYPE", val: "audio/basic"},
+	}
+	appendExtensionProperty(&xProp, &ianaProp, propXExtension, "X-ABC-MMSUBJ", []byte("http://example.org/a.au"), params)
 	require.Len(t, xProp, 1)
 	assert.Empty(t, ianaProp)
 	assert.Equal(t, "X-ABC-MMSUBJ", xProp[0].Name)
@@ -20,35 +23,36 @@ func TestAppendExtensionProperty(t *testing.T) {
 	assert.Equal(t, map[string]string{"VALUE": "URI", "FMTTYPE": "audio/basic"}, xProp[0].Params)
 
 	// Mutating the source params must not affect the stored copy.
-	params["VALUE"] = "TEXT"
+	params[0].val = "TEXT"
 	assert.Equal(t, "URI", xProp[0].Params["VALUE"])
 
-	appendExtensionProperty(&xProp, &ianaProp, "DRESSCODE", "CASUAL", nil)
+	appendExtensionProperty(&xProp, &ianaProp, propIANAExtension, "DRESSCODE", []byte("CASUAL"), nil)
 	require.Len(t, ianaProp, 1)
 	assert.Equal(t, "DRESSCODE", ianaProp[0].Name)
 	assert.Equal(t, "CASUAL", ianaProp[0].Value)
 	assert.Nil(t, ianaProp[0].Params)
 
-	appendExtensionProperty(&xProp, &ianaProp, "X-FOO", "one", nil)
-	appendExtensionProperty(&xProp, &ianaProp, "X-FOO", "two", nil)
+	appendExtensionProperty(&xProp, &ianaProp, propXExtension, "X-FOO", []byte("one"), nil)
+	appendExtensionProperty(&xProp, &ianaProp, propXExtension, "X-FOO", []byte("two"), nil)
 	require.Len(t, xProp, 3)
 	assert.Equal(t, "one", xProp[1].Value)
 	assert.Equal(t, "two", xProp[2].Value)
 }
 
 func TestResetParamsBoundsReuse(t *testing.T) {
-	scratch := map[string]string{"LANGUAGE": "en"}
-	p := parser{params: scratch}
+	p := parser{params: make(paramList, 0, 4)}
+	p.addParam("LANGUAGE", "en")
 	p.resetParams()
 	require.Empty(t, p.params)
-	p.params["X-A"] = "1"
-	assert.Equal(t, "1", scratch["X-A"], "reuse the small map")
+	assert.Equal(t, 4, cap(p.params), "reuse the small backing slice")
 
-	for _, name := range []string{"X-B", "X-C", "X-D", "X-E", "X-F", "X-G", "X-H", "X-I"} {
-		p.params[name] = "2"
+	for i := range maxReusableParams + 2 {
+		p.addParam("X-"+string(rune('A'+i)), "val")
 	}
+	require.Greater(t, cap(p.params), maxReusableParams)
+	require.NotNil(t, p.paramSeen)
 	p.resetParams()
 	require.Empty(t, p.params)
-	p.params["X-A"] = "3"
-	assert.NotEqual(t, "3", scratch["X-A"], "discard the large map before cloning more properties")
+	assert.Zero(t, cap(p.params), "discard oversized backing slice")
+	assert.Nil(t, p.paramSeen, "discard overflow duplicate-check map")
 }
