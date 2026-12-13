@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -88,10 +89,45 @@ func (d DateTime) Resolve(floating *time.Location) (time.Time, error) {
 	return time.Time{}, errUnsetDateTime
 }
 
-// tzCache caches successfully loaded IANA locations so repeated Resolve calls
-// do not re-read tzdata from disk. Unknown TZIDs are never cached, keeping the
-// map bounded to the finite set of installed time zones.
-var tzCache sync.Map
+// maxCachedTimeZones caps tzCache entries so even custom zoneinfo trees with
+// many symlinks cannot grow the cache without bound.
+const maxCachedTimeZones = 1024
+
+// tzCache caches successfully loaded canonical IANA locations so repeated
+// Resolve calls do not re-read tzdata from disk. Unknown TZIDs and non-canonical
+// path spellings are never cached.
+var (
+	tzCache     sync.Map
+	tzCacheSize atomic.Int32
+)
+
+// isCanonicalTZID reports whether tzid is a clean relative zone path with no
+// leading/trailing slash, empty segments ("//"), backslashes, or "."/".."
+// segments. Go's time.LoadLocation accepts alternate Unix path spellings such
+// as "America/./New_York" or "America//New_York"; skipping cache storage for
+// those prevents untrusted inputs from filling tzCache with redundant keys.
+func isCanonicalTZID(tzid string) bool {
+	if tzid == "" || tzid[0] == '/' || tzid[len(tzid)-1] == '/' {
+		return false
+	}
+	segStart := 0
+	for i := 0; i <= len(tzid); i++ {
+		if i < len(tzid) {
+			if tzid[i] == '\\' {
+				return false
+			}
+			if tzid[i] != '/' {
+				continue
+			}
+		}
+		seg := tzid[segStart:i]
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		segStart = i + 1
+	}
+	return true
+}
 
 // loadTZID loads the location a TZID names. TZIDs are untrusted, so names that
 // mean the host's zone, or that Go reads as UTC, count as unknown.
@@ -102,14 +138,25 @@ func loadTZID(tzid string) (*time.Location, error) {
 	case "UTC":
 		return time.UTC, nil
 	}
-	if cached, ok := tzCache.Load(tzid); ok {
-		return cached.(*time.Location), nil
+	cacheable := isCanonicalTZID(tzid)
+	if cacheable {
+		if cached, ok := tzCache.Load(tzid); ok {
+			return cached.(*time.Location), nil
+		}
 	}
 	loc, err := time.LoadLocation(tzid)
 	if err != nil {
 		return nil, fmt.Errorf("%w: TZID %q", ErrUnknownTimeZone, tzid)
 	}
-	tzCache.Store(tzid, loc)
+	if cacheable && tzCacheSize.Load() < maxCachedTimeZones {
+		if tzCacheSize.Add(1) <= maxCachedTimeZones {
+			if _, loaded := tzCache.LoadOrStore(tzid, loc); loaded {
+				tzCacheSize.Add(-1)
+			}
+		} else {
+			tzCacheSize.Add(-1)
+		}
+	}
 	return loc, nil
 }
 
