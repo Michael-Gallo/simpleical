@@ -14,6 +14,18 @@ Focused on ease of use and good documentation, with frequent links to the spec.
 
 Full API documentation is available on [pkg.go.dev](https://pkg.go.dev/github.com/michael-gallo/simpleical).
 
+## Working with times
+
+Do not use `DateTime.Time` as an instant: it holds the date and time exactly as written, so `DTSTART;TZID=America/New_York:20250101T090000` has a `Time` of 09:00 UTC. Call `Resolve` to get the real instant. Its argument is the location for floating and all-day values, which have no time zone; `nil` means UTC.
+
+```go
+start, err := event.Start.Resolve(time.Local)
+if errors.Is(err, model.ErrUnknownTimeZone) {
+	// The TZID is not in Go's time zone database (for example
+	// "W. Europe Standard Time"). Use the calendar's VTIMEZONE instead.
+}
+```
+
 ## License
 
 This project is licensed under the Mozilla Public License 2.0. See the [LICENSE](LICENSE) file for details.

@@ -26,6 +26,13 @@ func (d Duration) IsZero() bool {
 // AddTo returns t plus the duration, adding the days first as RFC 5545 requires.
 // Days follow the clock in t's location, so t must be in the time zone that the
 // value belongs to for the result to be right when the clocks change.
+// Days that land on a time the clocks skip or repeat use the offset from before
+// the change, as in DateTime.Resolve.
 func (d Duration) AddTo(t time.Time) time.Time {
-	return t.AddDate(0, 0, d.Days).Add(d.Exact)
+	// Without days t must stay as it is: it may be the second of two repeated times.
+	if d.Days != 0 {
+		civil := time.Date(t.Year(), t.Month(), t.Day()+d.Days, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), time.UTC)
+		t = inLocation(civil, t.Location())
+	}
+	return t.Add(d.Exact)
 }
