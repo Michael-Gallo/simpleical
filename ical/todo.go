@@ -157,5 +157,11 @@ func validateTodo(todo *model.Todo) error {
 		}
 	}
 
-	return validateStartEnd(todo.DTStart, todo.Due)
+	if err := validateStartEnd(todo.DTStart, todo.Due); err != nil {
+		return err
+	}
+	if len(todo.Alarms) != 0 {
+		return validateAlarmAnchors(todo.Alarms, todo.DTStart, todo.Due, todo.Duration)
+	}
+	return nil
 }

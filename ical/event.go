@@ -189,5 +189,11 @@ func validateEvent(event *model.Event, method string) error {
 	if err := validateStartEnd(event.Start, event.End); err != nil {
 		return err
 	}
-	return validateRecurrence(event.RRule, event.Start.Form)
+	if err := validateRecurrence(event.RRule, event.Start.Form); err != nil {
+		return err
+	}
+	if len(event.Alarms) != 0 {
+		return validateAlarmAnchors(event.Alarms, event.Start, event.End, event.Duration)
+	}
+	return nil
 }

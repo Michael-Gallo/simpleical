@@ -63,6 +63,23 @@ var (
 
 	//go:embed test_data/spec_gaps/invalid_stamp_date_type.ical
 	testGapInvalidStampDateTypeInput string
+	//go:embed test_data/spec_gaps/invalid_implicit_absolute_trigger.ical
+	testGapInvalidImplicitAbsoluteTriggerInput string
+
+	//go:embed test_data/spec_gaps/invalid_alarm_missing_end.ical
+	testGapInvalidAlarmMissingEndInput string
+
+	//go:embed test_data/spec_gaps/invalid_absolute_related.ical
+	testGapInvalidAbsoluteRelatedInput string
+
+	//go:embed test_data/spec_gaps/invalid_todo_alarm_missing_start.ical
+	testGapInvalidTodoAlarmMissingStartInput string
+
+	//go:embed test_data/spec_gaps/invalid_todo_alarm_missing_due.ical
+	testGapInvalidTodoAlarmMissingDueInput string
+
+	//go:embed test_data/spec_gaps/valid_alarm_anchors.ical
+	testGapValidAlarmAnchorsInput string
 )
 
 func TestClassAcceptsXName(t *testing.T) {
@@ -181,4 +198,27 @@ func TestExplicitDateValueTypes(t *testing.T) {
 func TestObservanceStartRejectsTZID(t *testing.T) {
 	_, err := ical.ReadSingle(strings.NewReader(testGapInvalidObservanceTZIDInput))
 	require.ErrorIs(t, err, icalerr.ErrTimezoneLocalTimeRequired)
+}
+
+// RFC 5545 section 3.8.6.3 distinguishes absolute and relative triggers
+// and requires the parent to define the time a relative trigger refers to.
+func TestAlarmTriggerRequirements(t *testing.T) {
+	for name, input := range map[string]string{
+		"absolute without VALUE": testGapInvalidImplicitAbsoluteTriggerInput,
+		"absolute with RELATED":  testGapInvalidAbsoluteRelatedInput,
+		"event without end":      testGapInvalidAlarmMissingEndInput,
+		"todo without start":     testGapInvalidTodoAlarmMissingStartInput,
+		"todo without due":       testGapInvalidTodoAlarmMissingDueInput,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ical.ReadSingle(strings.NewReader(input))
+			require.ErrorIs(t, err, icalerr.ErrInvalidAlarmTrigger)
+		})
+	}
+
+	cal, err := ical.ReadSingle(strings.NewReader(testGapValidAlarmAnchorsInput))
+	require.NoError(t, err)
+	assert.Equal(t, model.TriggerRelatedEnd, cal.Events[0].Alarms[0].Trigger.Related)
+	assert.Equal(t, model.TriggerRelatedEnd, cal.Todos[0].Alarms[0].Trigger.Related)
+	require.NotNil(t, cal.Todos[1].Alarms[0].Trigger.Absolute)
 }

@@ -124,35 +124,31 @@ func isRFCDefinedProperty(name string) bool {
 	}
 }
 
-// parseTrigger parses a TRIGGER as absolute UTC DATE-TIME or relative DURATION.
-// RELATED is only valid for duration triggers; absolute triggers reject non-default RELATED.
+// parseTrigger defaults to DURATION. Absolute triggers require VALUE=DATE-TIME
+// and cannot specify RELATED, including an explicit START (RFC 5545 3.8.6.3).
 func parseTrigger(value string, params map[string]string) (model.Trigger, error) {
-	related := model.TriggerRelatedStart
-	if raw := params[model.ParamRelated]; raw != "" {
-		switch model.TriggerRelated(strings.ToUpper(raw)) {
-		case model.TriggerRelatedStart:
-			related = model.TriggerRelatedStart
-		case model.TriggerRelatedEnd:
-			related = model.TriggerRelatedEnd
-		default:
-			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
-		}
-	}
-
-	valueType := strings.ToUpper(params[model.ParamValue])
-	asDateTime := valueType == "DATE-TIME" || (valueType != "DURATION" && triggerLooksLikeDateTime(value))
-	if asDateTime {
-		// RELATED is only valid for duration triggers (default START).
-		if related != model.TriggerRelatedStart {
+	kind, explicit := params[model.ParamValue]
+	raw, hasRelated := params[model.ParamRelated]
+	if strings.EqualFold(kind, "DATE-TIME") {
+		if hasRelated {
 			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
 		}
 		dt, err := parseUTCDateTimeValue(value, params, model.PropTrigger)
 		if err != nil {
 			return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
 		}
-		return model.Trigger{Absolute: &dt, Related: related}, nil
+		return model.Trigger{Absolute: &dt, Related: model.TriggerRelatedStart}, nil
 	}
-
+	if explicit && !strings.EqualFold(kind, "DURATION") {
+		return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
+	}
+	related := model.TriggerRelatedStart
+	if hasRelated {
+		related = model.TriggerRelated(strings.ToUpper(raw))
+		if related != model.TriggerRelatedStart && related != model.TriggerRelatedEnd {
+			return model.Trigger{}, icalerr.ErrInvalidAlarmTrigger
+		}
+	}
 	dur, err := parseDuration(value)
 	if err != nil {
 		return model.Trigger{}, fmt.Errorf("%w: %w", icalerr.ErrInvalidAlarmTrigger, err)
@@ -160,21 +156,23 @@ func parseTrigger(value string, params map[string]string) (model.Trigger, error)
 	return model.Trigger{Duration: &dur, Related: related}, nil
 }
 
-// triggerLooksLikeDateTime reports whether value looks like a DATE-TIME rather than a DURATION.
-func triggerLooksLikeDateTime(value string) bool {
-	if value == "" {
-		return false
-	}
-	s := value
-	if s[0] == '+' || s[0] == '-' {
-		if len(s) > 1 && (s[1] == 'P' || s[1] == 'p') {
-			return false
+// validateAlarmAnchors checks relative triggers once the parent is complete.
+// An explicit DTEND or DUE and a start plus duration both define an end.
+func validateAlarmAnchors(alarms []model.Alarm, start, end model.DateTime, duration model.Duration) error {
+	for i := range alarms {
+		trigger := alarms[i].Trigger
+		if trigger.Duration == nil {
+			continue
+		}
+		if trigger.Related == model.TriggerRelatedEnd {
+			if end.IsZero() && (start.IsZero() || duration.IsZero()) {
+				return fmt.Errorf("%w: END requires DTEND, DUE or DTSTART with DURATION", icalerr.ErrInvalidAlarmTrigger)
+			}
+		} else if start.IsZero() {
+			return fmt.Errorf("%w: START requires DTSTART", icalerr.ErrInvalidAlarmTrigger)
 		}
 	}
-	if s[0] == 'P' || s[0] == 'p' {
-		return false
-	}
-	return true
+	return nil
 }
 
 // validateAlarm ensures that all required values are present for an alarm.
