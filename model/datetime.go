@@ -89,9 +89,14 @@ func (d DateTime) Resolve(floating *time.Location) (time.Time, error) {
 	return time.Time{}, errUnsetDateTime
 }
 
-// maxCachedTimeZones caps tzCache entries so even custom zoneinfo trees with
-// many symlinks cannot grow the cache without bound.
-const maxCachedTimeZones = 1024
+const (
+	// maxCachedTimeZones caps tzCache entries so even custom zoneinfo trees with
+	// many symlinks cannot grow the cache without bound.
+	maxCachedTimeZones = 1024
+
+	tzidUTC         = "UTC"
+	parentTZSegment = ".."
+)
 
 // tzCache caches successfully loaded canonical IANA locations so repeated
 // Resolve calls do not re-read tzdata from disk. Unknown TZIDs and non-canonical
@@ -121,7 +126,7 @@ func isCanonicalTZID(tzid string) bool {
 			}
 		}
 		seg := tzid[segStart:i]
-		if seg == "" || seg == "." || seg == ".." {
+		if seg == "" || seg == "." || seg == parentTZSegment {
 			return false
 		}
 		segStart = i + 1
@@ -135,7 +140,7 @@ func loadTZID(tzid string) (*time.Location, error) {
 	switch tzid {
 	case "", "Local", "localtime":
 		return nil, fmt.Errorf("%w: TZID %q", ErrUnknownTimeZone, tzid)
-	case "UTC":
+	case tzidUTC:
 		return time.UTC, nil
 	}
 	cacheable := isCanonicalTZID(tzid)
