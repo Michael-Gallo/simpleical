@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseIcalLine(t *testing.T) {
@@ -33,9 +34,17 @@ func TestParseIcalLine(t *testing.T) {
 		},
 		{
 			name:                 "Valid line with quote string",
-			line:                 "ATTENDEE;ROLE=REQ-PARTICIPANT;DELEGATED-FROM=\"mailto:bob@example.com\";PARTSTAT=ACCEPTED;CN=Jane Doe:mailto:jdoe@example.com",
+			line:                 "ATTENDEE;ROLE=REQ-PARTICIPANT;SENT-BY=\"mailto:bob@example.com\";PARTSTAT=ACCEPTED;CN=Jane Doe:mailto:jdoe@example.com",
 			expectedPropertyName: "ATTENDEE",
-			expectedParams:       map[string]string{"ROLE": "REQ-PARTICIPANT", "DELEGATED-FROM": "mailto:bob@example.com", "PARTSTAT": "ACCEPTED", "CN": "Jane Doe"},
+			expectedParams:       map[string]string{"ROLE": "REQ-PARTICIPANT", "SENT-BY": "mailto:bob@example.com", "PARTSTAT": "ACCEPTED", "CN": "Jane Doe"},
+			expectedValue:        "mailto:jdoe@example.com",
+			expectedError:        nil,
+		},
+		{
+			name:                 "Address list parameter keeps its quotes",
+			line:                 "ATTENDEE;DELEGATED-FROM=\"mailto:bob@example.com\":mailto:jdoe@example.com",
+			expectedPropertyName: "ATTENDEE",
+			expectedParams:       map[string]string{"DELEGATED-FROM": "\"mailto:bob@example.com\""},
 			expectedValue:        "mailto:jdoe@example.com",
 			expectedError:        nil,
 		},
@@ -86,5 +95,16 @@ func TestFindUnquotedColonIndex(t *testing.T) {
 			index := findUnquotedColonIndex(testCase.line)
 			assert.Equal(t, testCase.expectedIndex, index)
 		})
+	}
+}
+
+func TestParseFloat(t *testing.T) {
+	for _, valid := range []string{"0", "37.386013", "-122.082932", "+1.5", "1000000.0000001"} {
+		_, err := parseFloat(valid)
+		require.NoError(t, err, valid)
+	}
+	for _, invalid := range []string{"", "-", "+-1", "NaN", "Inf", "0x1p4", "1e2", "1_0", ".5", "5."} {
+		_, err := parseFloat(invalid)
+		require.Error(t, err, invalid)
 	}
 }

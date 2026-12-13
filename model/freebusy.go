@@ -4,8 +4,6 @@
 
 package model
 
-import "time"
-
 // FreeBusyStatus represents the possible values for a VFREEBUSY's FREEBUSY property FBTYPE parameter.
 // fbtypeparam is open: it admits iana-token and x-name alongside the four
 // constants below. Recognized values are stored in canonical uppercase form;
@@ -102,7 +100,7 @@ type FreeBusyTime struct {
 	// The end time of the free/busy interval (UTC); zero when Duration form is used.
 	End DateTime
 	// Duration is set for the start/duration PERIOD form.
-	Duration time.Duration
+	Duration Duration
 	// FBType is the FBTYPE parameter (FREE, BUSY, BUSY-TENTATIVE, BUSY-UNAVAILABLE).
 	FBType FreeBusyStatus
 }

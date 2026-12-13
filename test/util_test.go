@@ -89,7 +89,7 @@ func rdateUTC(year int, month time.Month, day, hour, minute int) model.Recurrenc
 
 // triggerStart builds a duration TRIGGER related to the start of the parent component.
 func triggerStart(d time.Duration) model.Trigger {
-	return model.Trigger{Duration: &d, Related: model.TriggerRelatedStart}
+	return model.Trigger{Duration: &model.Duration{Exact: d}, Related: model.TriggerRelatedStart}
 }
 
 // intPtr returns a pointer to n for optional integer properties such as REPEAT.
