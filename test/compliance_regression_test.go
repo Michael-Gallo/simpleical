@@ -9,6 +9,7 @@ import (
 	"github.com/michael-gallo/simpleical/internal/icaldur"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
+	"github.com/michael-gallo/simpleical/rrule"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,6 +41,17 @@ var (
 
 	//go:embed test_data/spec_gaps/invalid_uid_escape.ical
 	testGapInvalidUIDEscapeInput string
+	//go:embed test_data/spec_gaps/invalid_rrule_without_start_todo.ical
+	testGapInvalidRRuleWithoutStartTodoInput string
+
+	//go:embed test_data/spec_gaps/invalid_rrule_without_start_journal.ical
+	testGapInvalidRRuleWithoutStartJournalInput string
+
+	//go:embed test_data/spec_gaps/invalid_rrule_without_start_method.ical
+	testGapInvalidRRuleWithoutStartMethodInput string
+
+	//go:embed test_data/spec_gaps/valid_date_ignores_time_parts.ical
+	testGapValidDateIgnoresTimePartsInput string
 )
 
 func TestClassAcceptsXName(t *testing.T) {
@@ -110,4 +122,32 @@ func TestEscapedUID(t *testing.T) {
 
 	_, err = ical.ReadSingle(strings.NewReader(testGapInvalidUIDEscapeInput))
 	require.ErrorIs(t, err, icalerr.ErrInvalidTextEscape)
+}
+
+// RFC 5545 section 3.8.2.4 requires DTSTART whenever RRULE is present.
+func TestRecurrenceRequiresStart(t *testing.T) {
+	for name, input := range map[string]string{
+		"VEVENT with METHOD": testGapInvalidRRuleWithoutStartMethodInput,
+		"VTODO":              testGapInvalidRRuleWithoutStartTodoInput,
+		"VJOURNAL":           testGapInvalidRRuleWithoutStartJournalInput,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ical.ReadSingle(strings.NewReader(input))
+			require.ErrorIs(t, err, icalerr.ErrRRuleRequiresDTStart)
+		})
+	}
+}
+
+// RFC 5545 section 3.3.10 requires readers to ignore time parts with DATE,
+// even when the rule appears before the start.
+func TestDateIgnoresTimeParts(t *testing.T) {
+	cal, err := ical.ReadSingle(strings.NewReader(testGapValidDateIgnoresTimePartsInput))
+	require.NoError(t, err)
+	for _, rule := range []*rrule.RRule{cal.Events[0].RRule, cal.Todos[0].RRule, cal.Journals[0].RRule} {
+		require.NotNil(t, rule)
+		assert.Nil(t, rule.ByHour)
+		assert.Nil(t, rule.ByMinute)
+		assert.Nil(t, rule.BySecond)
+		assert.Equal(t, []int{1}, rule.ByMonth)
+	}
 }

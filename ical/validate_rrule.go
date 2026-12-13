@@ -6,11 +6,21 @@ import (
 	"github.com/michael-gallo/simpleical/rrule"
 )
 
-// validateUntil ensures that a rule's UNTIL has the form RFC 5545 section 3.3.10
-// requires for the DTSTART it accompanies. It accepts anything when the rule, its
-// UNTIL or DTSTART (a zero form) is absent.
-func validateUntil(rule *rrule.RRule, dtstart model.DateTimeForm) error {
-	if rule == nil || rule.Until == nil {
+// validateRecurrence applies DTSTART-dependent rules after all properties
+// have been read. For STANDARD and DAYLIGHT the caller supplies UTC because
+// their UNTIL must be UTC even though their DTSTART is local.
+func validateRecurrence(rule *rrule.RRule, dtstart model.DateTimeForm) error {
+	if rule == nil {
+		return nil
+	}
+	if dtstart == 0 {
+		return icalerr.ErrRRuleRequiresDTStart
+	}
+	if dtstart == model.DateTimeFormDate {
+		// RFC 5545 section 3.3.10 requires readers to ignore these parts.
+		rule.ByHour, rule.ByMinute, rule.BySecond = nil, nil, nil
+	}
+	if rule.Until == nil {
 		return nil
 	}
 	var want rrule.UntilForm

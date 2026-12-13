@@ -189,5 +189,5 @@ func validateEvent(event *model.Event, method string) error {
 	if err := validateStartEnd(event.Start, event.End); err != nil {
 		return err
 	}
-	return validateUntil(event.RRule, event.Start.Form)
+	return validateRecurrence(event.RRule, event.Start.Form)
 }

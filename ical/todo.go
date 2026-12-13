@@ -144,7 +144,7 @@ func validateTodo(todo *model.Todo) error {
 	if todo.DTStamp.IsZero() {
 		return icalerr.ErrMissingTodoDTStampProperty
 	}
-	if err := validateUntil(todo.RRule, todo.DTStart.Form); err != nil {
+	if err := validateRecurrence(todo.RRule, todo.DTStart.Form); err != nil {
 		return err
 	}
 

@@ -109,8 +109,5 @@ func validateJournal(journal *model.Journal) error {
 	if journal.DTStamp.IsZero() {
 		return icalerr.ErrMissingJournalDTStampProperty
 	}
-	if err := validateUntil(journal.RRule, journal.DTStart.Form); err != nil {
-		return err
-	}
-	return nil
+	return validateRecurrence(journal.RRule, journal.DTStart.Form)
 }
