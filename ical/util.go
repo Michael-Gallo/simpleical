@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
+	"github.com/michael-gallo/simpleical/model"
 )
 
 // parseIcalLineWithReusableMap parses a single property line using a reusable parameter map.
@@ -50,7 +51,12 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 		if _, exists := params[key]; exists {
 			return fmt.Errorf("%w: %s", icalerr.ErrDuplicateParameter, key)
 		}
-		params[key] = unquoteParam(paramString[valStart:end])
+		rawVal := paramString[valStart:end]
+		if isCalAddressListParam(key) {
+			params[key] = rawVal
+		} else {
+			params[key] = unquoteParam(rawVal)
+		}
 		return nil
 	}
 
@@ -79,11 +85,38 @@ func splitParametersWithReusableMap(paramString string, params map[string]string
 }
 
 // unquoteParam strips surrounding DQUOTE if present (RFC 5545 paramtext / quoted-string).
+// A list keeps its quotes, which tell its separators apart from commas inside a member.
 func unquoteParam(s string) string {
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		return s[1 : len(s)-1]
+		if _, _, isList := cutUnquotedComma(s); !isList {
+			return s[1 : len(s)-1]
+		}
 	}
 	return s
+}
+
+// isCalAddressListParam reports whether key names a parameter whose value is a list of
+// quoted addresses. Those keep their quotes so parseCalAddressList can require them.
+func isCalAddressListParam(key string) bool {
+	switch key {
+	case model.ParamMember, model.ParamDelegatedTo, model.ParamDelegatedFrom:
+		return true
+	}
+	return false
+}
+
+// cutUnquotedComma slices s around its first comma outside a quoted-string.
+func cutUnquotedComma(s string) (before, after string, found bool) {
+	inQuotes := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			inQuotes = !inQuotes
+		} else if c == ',' && !inQuotes {
+			return s[:i], s[i+1:], true
+		}
+	}
+	return s, "", false
 }
 
 // parseGeo parses a GEO property value "lat;lng" into two floats with range checks.
@@ -92,11 +125,11 @@ func parseGeo(value string) ([2]float64, error) {
 	if !found {
 		return [2]float64{}, icalerr.ErrInvalidGeoProperty
 	}
-	latitude, err := strconv.ParseFloat(latitudeString, 64)
+	latitude, err := parseFloat(latitudeString)
 	if err != nil {
 		return [2]float64{}, icalerr.ErrInvalidGeoPropertyLatitude
 	}
-	longitude, err := strconv.ParseFloat(longitudeString, 64)
+	longitude, err := parseFloat(longitudeString)
 	if err != nil {
 		return [2]float64{}, icalerr.ErrInvalidGeoPropertyLongitude
 	}
@@ -121,4 +154,28 @@ func findUnquotedColonIndex(line string) int {
 		}
 	}
 	return -1
+}
+
+// parseFloat parses an RFC 5545 FLOAT (section 3.3.7). strconv.ParseFloat alone
+// also accepts NaN, Inf, hex, exponents, and underscores.
+func parseFloat(s string) (float64, error) {
+	digits := strings.TrimLeft(s, "+-")
+	if len(s)-len(digits) > 1 {
+		return 0, strconv.ErrSyntax
+	}
+	whole, fraction, hasFraction := strings.Cut(digits, ".")
+	if !isDigits(whole) || (hasFraction && !isDigits(fraction)) {
+		return 0, strconv.ErrSyntax
+	}
+	return strconv.ParseFloat(s, 64)
+}
+
+// isDigits reports whether s is one or more ASCII digits.
+func isDigits(s string) bool {
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return s != ""
 }

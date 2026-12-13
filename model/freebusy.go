@@ -39,7 +39,7 @@ type FreeBusy struct {
 	// OPTIONAL, MUST NOT occur more than once
 	// Specifies the contact information for the activity.
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.4.2
-	Contact string
+	Contact TextValue
 
 	// OPTIONAL, MUST NOT occur more than once
 	// Specifies when the calendar component begins.

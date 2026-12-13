@@ -47,6 +47,11 @@ jobs:
       - name: Run tests
         run: go test -race ./...
 
+      - name: Fuzz (smoke)
+        run: |
+          go test -run='^$' -fuzz='^FuzzRead$' -fuzztime=30s ./test
+          go test -run='^$' -fuzz='^FuzzParseRRule$' -fuzztime=15s ./rrule
+
       - name: Run benchmarks (smoke)
         working-directory: benchmarks
         run: go test -bench=. -benchtime=1x -count=1

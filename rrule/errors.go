@@ -23,6 +23,9 @@ var (
 	// errInvalidInterval is returned when the interval is not a positive integer.
 	errInvalidInterval = errors.New("interval must be a positive integer")
 
+	// errInvalidCount is returned when the count is not a positive integer.
+	errInvalidCount = errors.New("count must be a positive integer")
+
 	// errInvalidByDayString is returned when the BYDAY string format is invalid.
 	errInvalidByDayString = errors.New("invalid BYDAY string")
 

@@ -11,6 +11,9 @@ import (
 
 const alarmLocation = "Alarm"
 
+// propAcknowledged is the ACKNOWLEDGED property that RFC 9074 section 6 adds to VALARM.
+const propAcknowledged = "ACKNOWLEDGED"
+
 // parseAlarmProperty parses a single property line and adds it to the provided alarm.
 func parseAlarmProperty(propertyName string, value string, params map[string]string, alarm *model.Alarm) error {
 	switch propertyName {
@@ -40,25 +43,23 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 	case model.PropDuration:
 		return setOncePositiveDurationProperty(&alarm.Duration, value, propertyName, alarmLocation)
 	case model.PropDescription:
-		unescaped, err := unescapeText(value)
-		if err != nil {
-			return err
-		}
-		return setOnceProperty(&alarm.Description, unescaped, propertyName, alarmLocation)
+		return setOnceTextProperty(&alarm.Description, value, params, propertyName, alarmLocation)
 	case model.PropRepeat:
 		return setOnceIntPtrProperty(&alarm.Repeat, value, propertyName, alarmLocation)
 	case model.PropSummary:
-		unescaped, err := unescapeText(value)
-		if err != nil {
-			return err
-		}
-		return setOnceProperty(&alarm.Summary, unescaped, propertyName, alarmLocation)
+		return setOnceTextProperty(&alarm.Summary, value, params, propertyName, alarmLocation)
 	case model.PropAttendee:
 		attendee, err := parseAttendee(value, params)
 		if err != nil {
 			return err
 		}
 		alarm.Attendees = append(alarm.Attendees, *attendee)
+	case model.PropUID, propAcknowledged:
+		// RFC 9074 sections 4 and 6: OPTIONAL, but MUST NOT occur more than once.
+		if hasExtensionProperty(alarm.IANAProp, propertyName) {
+			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, alarmLocation)
+		}
+		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, propertyName, value, params)
 	default:
 		if isRFCDefinedProperty(propertyName) {
 			return fmt.Errorf("%w: %s", icalerr.ErrPropertyNotAllowedInAlarm, propertyName)
@@ -70,7 +71,8 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 
 // isRFCDefinedProperty reports whether name is a property defined by RFC 5545.
 // Such names must not be accepted as iana-prop inside VALARM unless the alarm
-// productions list them.
+// productions list them. UID and RELATED-TO are left out because RFC 9074
+// (sections 4 and 5) allows them in VALARM; RELATED-TO may repeat.
 func isRFCDefinedProperty(name string) bool {
 	switch name {
 	case model.PropAction,
@@ -98,7 +100,6 @@ func isRFCDefinedProperty(name string) bool {
 		model.PropPriority,
 		model.PropRDate,
 		model.PropRecurrenceID,
-		model.PropRelatedTo,
 		model.PropRepeat,
 		model.PropRequestStatus,
 		model.PropResources,
@@ -113,7 +114,6 @@ func isRFCDefinedProperty(name string) bool {
 		model.PropTZOffsetFrom,
 		model.PropTZOffsetTo,
 		model.PropTZURL,
-		model.PropUID,
 		model.PropURL,
 		model.PropCalscale,
 		model.PropMethod,
@@ -203,7 +203,7 @@ func validateAlarm(alarm *model.Alarm) error {
 
 	switch alarm.Action {
 	case model.AlarmActionDisplay:
-		if alarm.Description == "" {
+		if alarm.Description.Value == "" {
 			return icalerr.ErrMissingAlarmDescriptionForDisplay
 		}
 		if len(alarm.Attach) > 0 {
@@ -212,14 +212,14 @@ func validateAlarm(alarm *model.Alarm) error {
 		if len(alarm.Attendees) > 0 {
 			return fmt.Errorf("%w: ATTENDEE", icalerr.ErrAlarmPropertyNotAllowed)
 		}
-		if alarm.Summary != "" {
+		if alarm.Summary.Value != "" {
 			return fmt.Errorf("%w: SUMMARY", icalerr.ErrAlarmPropertyNotAllowed)
 		}
 	case model.AlarmActionEmail:
-		if alarm.Description == "" {
+		if alarm.Description.Value == "" {
 			return icalerr.ErrMissingAlarmDescriptionForEmail
 		}
-		if alarm.Summary == "" {
+		if alarm.Summary.Value == "" {
 			return icalerr.ErrMissingAlarmSummaryForEmail
 		}
 		if len(alarm.Attendees) == 0 {
@@ -229,10 +229,10 @@ func validateAlarm(alarm *model.Alarm) error {
 		if len(alarm.Attach) > 1 {
 			return icalerr.ErrAlarmAttachTooManyForAudio
 		}
-		if alarm.Description != "" {
+		if alarm.Description.Value != "" {
 			return fmt.Errorf("%w: DESCRIPTION", icalerr.ErrAlarmPropertyNotAllowed)
 		}
-		if alarm.Summary != "" {
+		if alarm.Summary.Value != "" {
 			return fmt.Errorf("%w: SUMMARY", icalerr.ErrAlarmPropertyNotAllowed)
 		}
 		if len(alarm.Attendees) > 0 {
@@ -241,4 +241,14 @@ func validateAlarm(alarm *model.Alarm) error {
 	}
 
 	return nil
+}
+
+// hasExtensionProperty reports whether props already holds a property named name.
+func hasExtensionProperty(props []model.ExtensionProperty, name string) bool {
+	for _, prop := range props {
+		if prop.Name == name {
+			return true
+		}
+	}
+	return false
 }

@@ -83,7 +83,7 @@ type TimeZoneProperty struct {
 	// OPTIONAL, MAY occur more than once
 	// Represented by tzname
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.3.2
-	TimeZoneName []string
+	TimeZoneName []TextValue
 
 	// OPTIONAL, SHOULD NOT occur more than once
 	RRule *rrule.RRule

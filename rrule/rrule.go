@@ -43,11 +43,28 @@ const (
 type ByDay struct {
 	// The day of the week that the event occurs on.
 	Weekday Weekday
-	// Ordinal week number within the FREQ period (e.g. 1 = first, -1 = last).
-	// When Ordinal is false, Interval is ignored and all matching weekdays apply.
-	Interval int
-	// Ordinal is true when an explicit numeric prefix was present (including +1 / 1 / -1).
-	Ordinal bool
+	// Ordinal is which occurrence of Weekday within the FREQ period applies (e.g. 1 = first, -1 = last).
+	// It is 0 when there was no numeric prefix, meaning every occurrence.
+	Ordinal int
+}
+
+// UntilForm identifies which RFC 5545 DATE / DATE-TIME form an UNTIL value uses.
+type UntilForm int
+
+const (
+	// UntilFormDate is a DATE value (YYYYMMDD).
+	UntilFormDate UntilForm = iota + 1
+	// UntilFormFloating is a DATE-TIME without a UTC designator.
+	UntilFormFloating
+	// UntilFormUTC is a DATE-TIME with a trailing Z.
+	UntilFormUTC
+)
+
+// Until represents an UNTIL rule part. Time holds the civil fields in time.UTC
+// location whatever the form, so check Form before treating it as an instant.
+type Until struct {
+	Time time.Time
+	Form UntilForm
 }
 
 // RRule represents an ical reccurence rule.
@@ -58,9 +75,7 @@ type RRule struct {
 	Frequency Frequency
 	// The date and time until the rule ends, inclusive.
 	// Can not occur with the Count property.
-	Until *time.Time
-	// UntilIsDate is true when UNTIL was a DATE value rather than DATE-TIME.
-	UntilIsDate bool
+	Until *Until
 	// The number of occurrences of the event.
 	// Can not occur with the Until property.
 	// DTStart always counts as the first occurrence.
@@ -70,13 +85,13 @@ type RRule struct {
 	// Not mandatory, but treated as 1 if not present.
 	Interval int
 	// BYSECOND is a comma separated list of seconds of the minute that the event occurs on.
-	BySecond []uint8
+	BySecond []int
 
 	// ByMinute is a comma separated list of minutes of the hour that the event occurs on.
-	ByMinute []uint8
+	ByMinute []int
 
 	// ByHour is a comma separated list of hours of the day that the event occurs on.
-	ByHour []uint8
+	ByHour []int
 	// The day of the week that the event occurs on.
 	// This is optional and repeatable.
 	ByDay []ByDay
@@ -92,14 +107,14 @@ type RRule struct {
 
 	// ByWeekNo is the week number that the event occurs on.
 	// eg: 20th week of the year, negative numbers are allowed to indicate the last week of the year.
-	ByWeekNo []int8
+	ByWeekNo []int
 
 	// The ByMonth(s) of the year that the event occurs on.
 	ByMonth []int
 
 	// BySetPos (by set position) is the position of the last BY- component to use.
 	// eg: if FREQ=WEEKLY, BYDAY=TU,WE,TH and BySetPos=1, then the event will happen on the first Tuesday, Wednesday, or Thursday of the week
-	BySetPos []int16
+	BySetPos []int
 	// WKST (Week Start) is the first day of the work week. If not set, it defaults to Monday.
 	WKST Weekday
 }
@@ -115,9 +130,12 @@ func ParseRRule(rruleString string) (*RRule, error) {
 		if !found {
 			return nil, errInvalidRRuleString
 		}
+		// Part names and enumerated values are case-insensitive. ToUpper does not
+		// allocate when its input is already upper case.
+		tag = strings.ToUpper(tag)
 		switch tag {
 		case "FREQ":
-			if err := setOnceValue(&rrule.Frequency, Frequency(value), tag); err != nil {
+			if err := setOnceValue(&rrule.Frequency, Frequency(strings.ToUpper(value)), tag); err != nil {
 				return nil, err
 			}
 			// Validate the frequency is valid
@@ -141,35 +159,28 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "UNTIL":
-			untilTemporal, err := icaldur.ParseTemporal(value, "")
+			until, err := parseUntil(value)
 			if err != nil {
-				// Try DATE form (8-character).
-				untilTemporal, err = icaldur.ParseTemporal(value, "DATE")
-				if err != nil {
-					return nil, err
-				}
-			}
-			if err := setOncePointer(&rrule.Until, untilTemporal.Time, tag); err != nil {
 				return nil, err
 			}
-			if untilTemporal.Form == icaldur.FormDate {
-				rrule.UntilIsDate = true
+			if err := setOncePointer(&rrule.Until, until, tag); err != nil {
+				return nil, err
 			}
 		case "BYDAY":
-			weekdays := strings.Split(value, ",")
+			weekdays := strings.Split(strings.ToUpper(value), ",")
 			byDay := make([]ByDay, 0, len(weekdays))
 			for _, weekday := range weekdays {
-				interval, wd, ordinal, err := parseByDay(weekday)
+				ordinal, wd, err := parseByDay(weekday)
 				if err != nil {
 					return nil, err
 				}
-				byDay = append(byDay, ByDay{Weekday: wd, Interval: interval, Ordinal: ordinal})
+				byDay = append(byDay, ByDay{Weekday: wd, Ordinal: ordinal})
 			}
 			if err := setOnceSlice(&rrule.ByDay, byDay, tag); err != nil {
 				return nil, err
 			}
 		case "BYMONTH":
-			byMonth, err := parseUnsignedIntList(value, 1, 12, errInvalidByMonth)
+			byMonth, err := parseIntList(value, 1, 12, unsigned, errInvalidByMonth)
 			if err != nil {
 				return nil, err
 			}
@@ -177,7 +188,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYMONTHDAY":
-			byMonthDay, err := parseSignedIntListCustom(value, validByMonthDay, errInvalidByMonthDay)
+			byMonthDay, err := parseIntList(value, 1, 31, signed, errInvalidByMonthDay)
 			if err != nil {
 				return nil, err
 			}
@@ -185,7 +196,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYYEARDAY":
-			byYearDay, err := parseSignedIntListCustom(value, validByYearDay, errInvalidByYearDay)
+			byYearDay, err := parseIntList(value, 1, 366, signed, errInvalidByYearDay)
 			if err != nil {
 				return nil, err
 			}
@@ -193,14 +204,15 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "WKST":
-			if !isValidWeekday(Weekday(value)) {
+			wkst := Weekday(strings.ToUpper(value))
+			if !isValidWeekday(wkst) {
 				return nil, errInvalidWeekday
 			}
-			if err := setOnceValue(&rrule.WKST, Weekday(value), tag); err != nil {
+			if err := setOnceValue(&rrule.WKST, wkst, tag); err != nil {
 				return nil, err
 			}
 		case "BYWEEKNO":
-			weekNumbers, err := parseSignedIntListBounded(value, int8(53), errInvalidWeekno)
+			weekNumbers, err := parseIntList(value, 1, 53, signed, errInvalidWeekno)
 			if err != nil {
 				return nil, err
 			}
@@ -208,7 +220,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYSETPOS":
-			bySetPos, err := parseSignedIntListBounded(value, int16(366), errInvalidBySetPos)
+			bySetPos, err := parseIntList(value, 1, 366, signed, errInvalidBySetPos)
 			if err != nil {
 				return nil, err
 			}
@@ -216,7 +228,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYMINUTE":
-			byMinute, err := parseUint8List(value, 59, errInvalidByMinute)
+			byMinute, err := parseIntList(value, 0, 59, unsigned, errInvalidByMinute)
 			if err != nil {
 				return nil, err
 			}
@@ -224,7 +236,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYHOUR":
-			byHour, err := parseUint8List(value, 23, errInvalidByHour)
+			byHour, err := parseIntList(value, 0, 23, unsigned, errInvalidByHour)
 			if err != nil {
 				return nil, err
 			}
@@ -232,7 +244,7 @@ func ParseRRule(rruleString string) (*RRule, error) {
 				return nil, err
 			}
 		case "BYSECOND":
-			bySecond, err := parseUint8List(value, 60, errInvalidBySecond)
+			bySecond, err := parseIntList(value, 0, 60, unsigned, errInvalidBySecond)
 			if err != nil {
 				return nil, err
 			}
@@ -301,6 +313,9 @@ func validateRRule(rrule *RRule) error {
 	if rrule.Count != nil && rrule.Until != nil {
 		return errCountAndUntilBothSet
 	}
+	if rrule.Count != nil && *rrule.Count <= 0 {
+		return errInvalidCount
+	}
 	if rrule.Interval <= 0 {
 		return errInvalidInterval
 	}
@@ -325,7 +340,7 @@ func validateRRule(rrule *RRule) error {
 	}
 
 	for _, bd := range rrule.ByDay {
-		if bd.Ordinal {
+		if bd.Ordinal != 0 {
 			if rrule.Frequency != FrequencyMonthly && rrule.Frequency != FrequencyYearly {
 				return errNumericByDayInvalidFrequency
 			}
@@ -352,127 +367,51 @@ func hasOtherByXxx(rrule *RRule) bool {
 		len(rrule.ByMonth) > 0
 }
 
-// validByMonthDay reports whether v is in the RFC BYMONTHDAY range (±1..±31).
-func validByMonthDay(v int) bool {
-	return (v >= 1 && v <= 31) || (v <= -1 && v >= -31)
-}
-
-// validByYearDay reports whether v is in the RFC BYYEARDAY range (±1..±366).
-func validByYearDay(v int) bool {
-	return (v >= 1 && v <= 366) || (v <= -1 && v >= -366)
-}
-
-// parseSignedIntListBounded parses a comma-separated list of signed integers into a
-// compact slice type. This is a perf micro-optimization: a single-pass parser avoids
-// strings.Split and strconv, validates RFC ranges during parsing, and stores values as
-// int8/int16. Used for BYWEEKNO and BYSETPOS.
-func parseSignedIntListBounded[T ~int8 | ~int16](value string, maxVal T, outOfRange error) ([]T, error) {
-	parsed := make([]T, 0, 4)
-	maxInt := int(maxVal)
-	i := 0
-	for i < len(value) {
-		neg := false
-		switch value[i] {
-		case '-':
-			neg = true
-			i++
-			if i == len(value) {
-				return nil, strconv.ErrSyntax
-			}
-		case '+':
-			i++
-			if i == len(value) {
-				return nil, strconv.ErrSyntax
-			}
-		}
-
-		start := i
-		n := 0
-		for i < len(value) && value[i] >= '0' && value[i] <= '9' {
-			n = n*10 + int(value[i]-'0')
-			if n > maxInt {
-				return nil, outOfRange
-			}
-			i++
-		}
-		if i == start {
-			return nil, strconv.ErrSyntax
-		}
-		if neg {
-			if n > maxInt {
-				return nil, outOfRange
-			}
-			n = -n
-		}
-		if n == 0 {
-			return nil, outOfRange
-		}
-		parsed = append(parsed, T(n))
-
-		if i == len(value) {
-			break
-		}
-		if value[i] != ',' {
-			return nil, strconv.ErrSyntax
-		}
-		i++
-		if i == len(value) {
-			return nil, strconv.ErrSyntax
+// parseUntil parses an UNTIL value, which is either a DATE-TIME or a DATE.
+func parseUntil(value string) (Until, error) {
+	temporal, err := icaldur.ParseTemporal(value, "")
+	if err != nil {
+		// Try DATE form (8-character).
+		temporal, err = icaldur.ParseTemporal(value, "DATE")
+		if err != nil {
+			return Until{}, err
 		}
 	}
-	if len(parsed) == 0 {
-		return nil, strconv.ErrSyntax
+	until := Until{Time: temporal.Time}
+	switch temporal.Form {
+	case icaldur.FormDate:
+		until.Form = UntilFormDate
+	case icaldur.FormFloating:
+		until.Form = UntilFormFloating
+	case icaldur.FormUTC:
+		until.Form = UntilFormUTC
 	}
-	return parsed, nil
+	return until, nil
 }
 
-// parseUint8List parses a comma-separated list of unsigned integers into []uint8.
-// Values must be in [0, maxVal]. Used for BYMINUTE/BYHOUR/BYSECOND.
-func parseUint8List(value string, maxVal uint8, outOfRange error) ([]uint8, error) {
-	parsed := make([]uint8, 0, 4)
-	maxInt := int(maxVal)
-	i := 0
-	for i < len(value) {
-		start := i
-		n := 0
-		for i < len(value) && value[i] >= '0' && value[i] <= '9' {
-			n = n*10 + int(value[i]-'0')
-			if n > maxInt {
-				return nil, outOfRange
-			}
-			i++
-		}
-		if i == start {
-			return nil, strconv.ErrSyntax
-		}
-		parsed = append(parsed, uint8(n))
-		if i == len(value) {
-			break
-		}
-		if value[i] != ',' {
-			return nil, strconv.ErrSyntax
-		}
-		i++
-		if i == len(value) {
-			return nil, strconv.ErrSyntax
-		}
-	}
-	if len(parsed) == 0 {
-		return nil, strconv.ErrSyntax
-	}
-	return parsed, nil
-}
+// Whether parseIntList accepts a leading + or - on each value.
+const (
+	unsigned = false
+	signed   = true
+)
 
-// parseUnsignedIntList parses a comma-separated list of unsigned integers into []int.
-// Values must be in [minVal, maxVal]. Used for BYMONTH.
-func parseUnsignedIntList(value string, minVal, maxVal int, outOfRange error) ([]int, error) {
+// parseIntList parses a comma-separated BY* list whose values must have a magnitude
+// in [minVal, maxVal]. It makes a single pass to avoid strings.Split and strconv.
+func parseIntList(value string, minVal, maxVal int, allowSign bool, outOfRange error) ([]int, error) {
 	parsed := make([]int, 0, 4)
 	i := 0
-	for i < len(value) {
+	for {
+		neg := false
+		if allowSign && i < len(value) && (value[i] == '-' || value[i] == '+') {
+			neg = value[i] == '-'
+			i++
+		}
+
 		start := i
 		n := 0
 		for i < len(value) && value[i] >= '0' && value[i] <= '9' {
 			n = n*10 + int(value[i]-'0')
+			// Checked per digit so n cannot overflow.
 			if n > maxVal {
 				return nil, outOfRange
 			}
@@ -484,94 +423,32 @@ func parseUnsignedIntList(value string, minVal, maxVal int, outOfRange error) ([
 		if n < minVal {
 			return nil, outOfRange
 		}
-		parsed = append(parsed, n)
-		if i == len(value) {
-			break
-		}
-		if value[i] != ',' {
-			return nil, strconv.ErrSyntax
-		}
-		i++
-		if i == len(value) {
-			return nil, strconv.ErrSyntax
-		}
-	}
-	if len(parsed) == 0 {
-		return nil, strconv.ErrSyntax
-	}
-	return parsed, nil
-}
-
-// parseSignedIntListCustom parses a comma-separated list of signed integers with a custom validator.
-// Used for BYMONTHDAY and BYYEARDAY (zero rejected by validator).
-func parseSignedIntListCustom(value string, valid func(int) bool, outOfRange error) ([]int, error) {
-	parsed := make([]int, 0, 4)
-	i := 0
-	for i < len(value) {
-		neg := false
-		switch value[i] {
-		case '-':
-			neg = true
-			i++
-			if i == len(value) {
-				return nil, strconv.ErrSyntax
-			}
-		case '+':
-			i++
-			if i == len(value) {
-				return nil, strconv.ErrSyntax
-			}
-		}
-
-		start := i
-		n := 0
-		for i < len(value) && value[i] >= '0' && value[i] <= '9' {
-			n = n*10 + int(value[i]-'0')
-			// Bound digit growth; validators cap at 366.
-			if n > 366 {
-				return nil, outOfRange
-			}
-			i++
-		}
-		if i == start {
-			return nil, strconv.ErrSyntax
-		}
 		if neg {
 			n = -n
 		}
-		if !valid(n) {
-			return nil, outOfRange
-		}
 		parsed = append(parsed, n)
+
 		if i == len(value) {
-			break
+			return parsed, nil
 		}
 		if value[i] != ',' {
 			return nil, strconv.ErrSyntax
 		}
 		i++
-		if i == len(value) {
-			return nil, strconv.ErrSyntax
-		}
 	}
-	if len(parsed) == 0 {
-		return nil, strconv.ErrSyntax
-	}
-	return parsed, nil
 }
 
-// parseByDay parses a BYDAY value string and returns the interval, weekday, and
-// whether an explicit ordinal prefix was present.
-// Formats: "MO", "1MO", "+1MO", "-1MO". If no ordinal is specified, interval is 1.
+// parseByDay parses a BYDAY value string and returns the ordinal and weekday.
+// Formats: "MO", "1MO", "+1MO", "-1MO". If no ordinal is specified, it is 0.
 // Ordinal form allows at most one leading sign and exactly 1–2 digits (RFC ordwk).
-func parseByDay(byDayString string) (int, Weekday, bool, error) {
+func parseByDay(byDayString string) (int, Weekday, error) {
 	if byDayString == "" {
-		return 0, "", false, errInvalidByDayString
+		return 0, "", errInvalidByDayString
 	}
 
 	s := byDayString
 	if isValidWeekday(Weekday(s)) {
-		return 1, Weekday(s), false, nil
+		return 0, Weekday(s), nil
 	}
 
 	sign := 1
@@ -582,7 +459,7 @@ func parseByDay(byDayString string) (int, Weekday, bool, error) {
 		}
 		i = 1
 		if i >= len(s) {
-			return 0, "", false, errInvalidByDayString
+			return 0, "", errInvalidByDayString
 		}
 	}
 
@@ -592,24 +469,24 @@ func parseByDay(byDayString string) (int, Weekday, bool, error) {
 	}
 	digitLen := i - digitStart
 	if digitLen < 1 || digitLen > 2 {
-		return 0, "", false, errInvalidByDayString
+		return 0, "", errInvalidByDayString
 	}
 
 	weekday := Weekday(s[i:])
 	if !isValidWeekday(weekday) {
-		return 0, "", false, errInvalidByDayString
+		return 0, "", errInvalidByDayString
 	}
 
-	interval, err := strconv.Atoi(s[digitStart:i])
+	ordinal, err := strconv.Atoi(s[digitStart:i])
 	if err != nil {
-		return 0, "", false, errInvalidByDayString
+		return 0, "", errInvalidByDayString
 	}
 	// ordwk is 1..53; reject 0.
-	if interval < 1 || interval > 53 {
-		return 0, "", false, errInvalidByDayString
+	if ordinal < 1 || ordinal > 53 {
+		return 0, "", errInvalidByDayString
 	}
 
-	return sign * interval, weekday, true, nil
+	return sign * ordinal, weekday, nil
 }
 
 // isValidWeekday checks if the string is a valid weekday abbreviation.

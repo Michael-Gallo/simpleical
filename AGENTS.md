@@ -4,7 +4,7 @@ This is an icalendar parser focused on performance and compliance with the RFC55
 
 # RFC 5545 Reference
 
-- The local RFC 5545 spec lives in `docs/specs/rfc5545/` (split into Markdown for targeted lookup). The full canonical text is `docs/specs/rfc5545-icalendar.txt`.
+- The local RFC 5545 spec lives in `docs/specs/rfc5545/` (split into Markdown for targeted lookup).
 - Prefer reading the local spec over web search when verifying iCalendar behavior, property syntax, or value-type rules.
 - Useful entry points:
   - `docs/specs/rfc5545/value-types/` — data type definitions (e.g. `recur.md`, `integer.md`)
@@ -34,8 +34,8 @@ This is an icalendar parser focused on performance and compliance with the RFC55
 
 ## Known spec gaps
 
-- `test/spec_gap_test.go` holds cases where the parser disagrees with RFC 5545. Each test asserts the behavior the spec requires and is skipped with a `gap:` message citing the section that justifies it.
-- Its fixtures in `test/test_data/spec_gaps/` exist to be pasted into third-party validators, so keep each one a complete, conformant calendar object that differs from a clean file only in the single thing under test. Note that third-party validators are not authoritative and do produce false positives; the local spec in `docs/specs/rfc5545/` wins.
+- A known case where the parser disagrees with RFC 5545 goes in `test/spec_gap_test.go` (create it if there are no open gaps). The test asserts the behavior the spec requires and is skipped with a `gap:` message citing the section that justifies it. Fixed gaps live on as regressions in `test/compliance_regression_test.go`.
+- The fixtures in `test/test_data/spec_gaps/` exist to be pasted into third-party validators, so keep each one a complete, conformant calendar object that differs from a clean file only in the single thing under test. Note that third-party validators are not authoritative and do produce false positives; the local spec in `docs/specs/rfc5545/` wins.
 - Before skipping a new gap test, run it once un-skipped and confirm it fails for the reason you expect. A skipped test that would have passed anyway documents nothing.
 - When you fix a gap, un-skip its test in the same change. That is how the fix is verified.
 

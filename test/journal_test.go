@@ -65,7 +65,7 @@ func TestValidJournal(t *testing.T) {
 							{CalAddress: &url.URL{Scheme: "mailto", Opaque: "stakeholder1@example.com"}},
 							{CalAddress: &url.URL{Scheme: "mailto", Opaque: "stakeholder2@example.com"}},
 						},
-						Contacts:   []string{"Jane Doe, Project Manager, +1-555-0456"},
+						Contacts:   texts("Jane Doe, Project Manager, +1-555-0456"),
 						Categories: []string{"work", "project", "status"},
 						Comment:    texts("This journal entry documents the completion of Phase 1"),
 						URL:        "https://project.example.com/journal/123",
