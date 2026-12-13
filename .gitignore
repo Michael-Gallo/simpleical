@@ -2,3 +2,4 @@
 .vscode
 coverage.out
 .golangci-cache/
+benchmarks/results_*.txt
