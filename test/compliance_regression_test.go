@@ -80,6 +80,11 @@ var (
 
 	//go:embed test_data/spec_gaps/valid_alarm_anchors.ical
 	testGapValidAlarmAnchorsInput string
+	//go:embed test_data/spec_gaps/invalid_event_due.ical
+	testGapInvalidEventDueInput string
+
+	//go:embed test_data/spec_gaps/invalid_unknown_component_end.ical
+	testGapInvalidUnknownComponentEndInput string
 )
 
 func TestClassAcceptsXName(t *testing.T) {
@@ -221,4 +226,24 @@ func TestAlarmTriggerRequirements(t *testing.T) {
 	assert.Equal(t, model.TriggerRelatedEnd, cal.Events[0].Alarms[0].Trigger.Related)
 	assert.Equal(t, model.TriggerRelatedEnd, cal.Todos[0].Alarms[0].Trigger.Related)
 	require.NotNil(t, cal.Todos[1].Alarms[0].Trigger.Absolute)
+}
+
+// DUE belongs to VTODO (3.8.2.3). A known property in the wrong component
+// must not be preserved as an unknown IANA extension.
+func TestMisplacedEventDue(t *testing.T) {
+	_, err := ical.ReadSingle(strings.NewReader(testGapInvalidEventDueInput))
+	require.ErrorIs(t, err, icalerr.ErrPropertyNotAllowed)
+	calendars, problems, err := ical.ReadLenient(strings.NewReader(testGapInvalidEventDueInput))
+	require.NoError(t, err)
+	require.Len(t, problems, 1)
+	assert.Equal(t, "DUE", problems[0].Property)
+	assert.Empty(t, calendars[0].Events[0].IANAProp)
+}
+
+// Ignoring an unknown component still requires its END to match its BEGIN.
+func TestMismatchedUnknownComponentEnd(t *testing.T) {
+	_, err := ical.ReadSingle(strings.NewReader(testGapInvalidUnknownComponentEndInput))
+	require.ErrorIs(t, err, icalerr.ErrUnexpectedEndBlock)
+	_, _, err = ical.ReadLenient(strings.NewReader(testGapInvalidUnknownComponentEndInput))
+	require.ErrorIs(t, err, icalerr.ErrUnexpectedEndBlock)
 }

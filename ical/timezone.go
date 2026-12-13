@@ -39,8 +39,7 @@ func parseTimezoneProperty(propertyName string, value string, params map[string]
 		}
 		return setOnceProperty(&timezone.TimeZoneURL, parsedURL, propertyName, timezoneLocation)
 	default:
-		appendExtensionProperty(&timezone.XProp, &timezone.IANAProp, propertyName, value, params)
-		return nil
+		return parseExtensionProperty(&timezone.XProp, &timezone.IANAProp, propertyName, value, params)
 	}
 }
 
@@ -85,8 +84,12 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 			return fmt.Errorf("%w: %s", icalerr.ErrInvalidTimezoneProperty, err.Error())
 		}
 		return setOnceProperty(&tzProp.RRule, rule, propertyName, timezoneLocation)
-	default:
+	case model.PropExDate:
+		// Section 3.8.5.1 permits EXDATE here. Keep it as raw data
+		// because TimeZoneProperty has no dedicated field.
 		appendExtensionProperty(&tzProp.XProp, &tzProp.IANAProp, propertyName, value, params)
+	default:
+		return parseExtensionProperty(&tzProp.XProp, &tzProp.IANAProp, propertyName, value, params)
 	}
 	return nil
 }

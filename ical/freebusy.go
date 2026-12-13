@@ -71,7 +71,7 @@ func parseFreeBusyProperty(propertyName string, value string, params map[string]
 	case model.PropRequestStatus:
 		freeBusy.RequestStatus = append(freeBusy.RequestStatus, value)
 	default:
-		appendExtensionProperty(&freeBusy.XProp, &freeBusy.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&freeBusy.XProp, &freeBusy.IANAProp, propertyName, value, params)
 	}
 	return nil
 }

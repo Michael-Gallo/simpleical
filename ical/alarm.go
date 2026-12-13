@@ -58,6 +58,9 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 		if hasExtensionProperty(alarm.IANAProp, propertyName) {
 			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, alarmLocation)
 		}
+		fallthrough
+	case model.PropRelatedTo:
+		// RFC 9074 section 5 also permits repeated RELATED-TO properties.
 		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, propertyName, value, params)
 	default:
 		if isRFCDefinedProperty(propertyName) {
@@ -66,62 +69,6 @@ func parseAlarmProperty(propertyName string, value string, params map[string]str
 		appendExtensionProperty(&alarm.XProp, &alarm.IANAProp, propertyName, value, params)
 	}
 	return nil
-}
-
-// isRFCDefinedProperty reports whether name is a property defined by RFC 5545.
-// Such names must not be accepted as iana-prop inside VALARM unless the alarm
-// productions list them. UID and RELATED-TO are left out because RFC 9074
-// (sections 4 and 5) allows them in VALARM; RELATED-TO may repeat.
-func isRFCDefinedProperty(name string) bool {
-	switch name {
-	case model.PropAction,
-		model.PropAttach,
-		model.PropAttendee,
-		model.PropCategories,
-		model.PropClass,
-		model.PropComment,
-		model.PropCompleted,
-		model.PropContact,
-		model.PropCreated,
-		model.PropDescription,
-		model.PropDTEnd,
-		model.PropDTStamp,
-		model.PropDTStart,
-		model.PropDue,
-		model.PropDuration,
-		model.PropExDate,
-		model.PropFreeBusy,
-		model.PropGeo,
-		model.PropLastModified,
-		model.PropLocation,
-		model.PropOrganizer,
-		model.PropPercentComplete,
-		model.PropPriority,
-		model.PropRDate,
-		model.PropRecurrenceID,
-		model.PropRepeat,
-		model.PropRequestStatus,
-		model.PropResources,
-		model.PropRRule,
-		model.PropSequence,
-		model.PropStatus,
-		model.PropSummary,
-		model.PropTransp,
-		model.PropTrigger,
-		model.PropTZID,
-		model.PropTZName,
-		model.PropTZOffsetFrom,
-		model.PropTZOffsetTo,
-		model.PropTZURL,
-		model.PropURL,
-		model.PropCalscale,
-		model.PropMethod,
-		model.PropProdID,
-		model.PropVersion:
-		return true
-	default:
-		return false
-	}
 }
 
 // parseTrigger defaults to DURATION. Absolute triggers require VALUE=DATE-TIME

@@ -96,7 +96,7 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 	case model.PropRequestStatus:
 		journal.RequestStatus = append(journal.RequestStatus, value)
 	default:
-		appendExtensionProperty(&journal.XProp, &journal.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&journal.XProp, &journal.IANAProp, propertyName, value, params)
 	}
 	return nil
 }

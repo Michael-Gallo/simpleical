@@ -131,7 +131,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 	case model.PropRDate:
 		return appendRDateProperty(&event.Rdate, value, params, propertyName, eventLocation)
 	default:
-		appendExtensionProperty(&event.XProp, &event.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&event.XProp, &event.IANAProp, propertyName, value, params)
 	}
 	return nil
 }

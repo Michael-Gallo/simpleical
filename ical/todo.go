@@ -128,7 +128,7 @@ func parseTodoProperty(propertyName string, value string, params map[string]stri
 	case model.PropRDate:
 		return appendRDateProperty(&todo.Rdate, value, params, propertyName, todoLocation)
 	default:
-		appendExtensionProperty(&todo.XProp, &todo.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&todo.XProp, &todo.IANAProp, propertyName, value, params)
 	}
 	return nil
 }

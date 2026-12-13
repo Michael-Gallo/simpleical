@@ -109,7 +109,7 @@ func (c *componentCursor) checkDateDuration(start model.DateTime) error {
 
 // skipTracker tracks nested unknown x-comp / iana-comp blocks so they can be ignored.
 type skipTracker struct {
-	depth       int
+	names       []string
 	returnState parserState
 }
 
@@ -321,7 +321,7 @@ func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 		case "BEGIN":
 			value = strings.ToUpper(strings.TrimRight(value, " \t"))
 			if currentState == stateSkipComponent {
-				skip.depth++
+				skip.names = append(skip.names, value)
 				continue
 			}
 			if err := handleBeginBlock(value, &currentState, calendar, &cursor, &skip, &sawComponent); err != nil {
@@ -334,8 +334,13 @@ func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 		case "END":
 			value = strings.ToUpper(strings.TrimRight(value, " \t"))
 			if currentState == stateSkipComponent {
-				skip.depth--
-				if skip.depth == 0 {
+				last := len(skip.names) - 1
+				if skip.names[last] != value {
+					return nil, p.lineError(currentState, "", fmt.Errorf("%w: END:%s", icalerr.ErrUnexpectedEndBlock, value))
+				}
+				skip.names[last] = ""
+				skip.names = skip.names[:last]
+				if last == 0 {
 					currentState = skip.returnState
 				}
 				continue
@@ -652,7 +657,7 @@ func handleBeginBlock(beginValue string, currentState *parserState, calendar *mo
 		// RFC 5545: applications MUST ignore unrecognized x-comp / iana-comp.
 		*sawComponent = true
 		skip.returnState = *currentState
-		skip.depth = 1
+		skip.names = append(skip.names, beginValue)
 		*currentState = stateSkipComponent
 	}
 	return nil
