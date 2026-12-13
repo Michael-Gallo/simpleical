@@ -38,22 +38,30 @@ func calendarOffsetRanges(timeZones []model.TimeZone) map[string]offsetRange {
 	ranges := make(map[string]offsetRange, len(timeZones))
 	for i := range timeZones {
 		zone := &timeZones[i]
-		for _, observances := range [][]model.TimeZoneProperty{zone.Standard, zone.Daylight} {
-			for j := range observances {
-				for _, offset := range []model.UTCOffset{observances[j].TimeZoneOffsetFrom, observances[j].TimeZoneOffsetTo} {
-					seconds, ok := utcOffsetSeconds(offset)
-					if !ok {
-						continue
-					}
-					r, seen := ranges[zone.TimeZoneID]
-					if !seen {
-						r = offsetRange{seconds, seconds}
-					}
-					r.lowest = min(r.lowest, seconds)
-					r.highest = max(r.highest, seconds)
-					ranges[zone.TimeZoneID] = r
-				}
+		r, seen := ranges[zone.TimeZoneID]
+		update := func(offset model.UTCOffset) {
+			seconds, ok := utcOffsetSeconds(offset)
+			if !ok {
+				return
 			}
+			if !seen {
+				r = offsetRange{seconds, seconds}
+				seen = true
+				return
+			}
+			r.lowest = min(r.lowest, seconds)
+			r.highest = max(r.highest, seconds)
+		}
+		for j := range zone.Standard {
+			update(zone.Standard[j].TimeZoneOffsetFrom)
+			update(zone.Standard[j].TimeZoneOffsetTo)
+		}
+		for j := range zone.Daylight {
+			update(zone.Daylight[j].TimeZoneOffsetFrom)
+			update(zone.Daylight[j].TimeZoneOffsetTo)
+		}
+		if seen {
+			ranges[zone.TimeZoneID] = r
 		}
 	}
 	return ranges
@@ -113,25 +121,25 @@ func endNotLaterAcrossZones(start, end model.DateTime, ranges map[string]offsetR
 // offsets of the calendar's VTIMEZONEs.
 func validateCalendarEndOrder(calendar *model.Calendar, report componentErrorFunc) error {
 	var ranges map[string]offsetRange // built only if there is a pair to check
-	check := func(state parserState, index int, start, end model.DateTime) error {
-		if start.IsZero() || end.IsZero() || start.Form == end.Form && start.TZID == end.TZID {
+	check := func(state parserState, index int, start, end *model.DateTime) error {
+		if start.IsZero() || end.IsZero() || (start.Form == end.Form && start.TZID == end.TZID) {
 			return nil
 		}
 		if ranges == nil {
 			ranges = calendarOffsetRanges(calendar.TimeZones)
 		}
-		if endNotLaterAcrossZones(start, end, ranges) {
+		if endNotLaterAcrossZones(*start, *end, ranges) {
 			return report(state, index, icalerr.ErrEndBeforeStart)
 		}
 		return nil
 	}
 	for i := range calendar.Events {
-		if err := check(stateEvent, i, calendar.Events[i].Start, calendar.Events[i].End); err != nil {
+		if err := check(stateEvent, i, &calendar.Events[i].Start, &calendar.Events[i].End); err != nil {
 			return err
 		}
 	}
 	for i := range calendar.Todos {
-		if err := check(stateTodo, i, calendar.Todos[i].DTStart, calendar.Todos[i].Due); err != nil {
+		if err := check(stateTodo, i, &calendar.Todos[i].DTStart, &calendar.Todos[i].Due); err != nil {
 			return err
 		}
 	}
@@ -143,7 +151,7 @@ func validateCalendarEndOrder(calendar *model.Calendar, report componentErrorFun
 // with the same UID and no RECURRENCE-ID. Both must be DATE or both DATE-TIME,
 // and floating if and only if the other is. The override's own DTSTART may
 // differ, as when one day of an all-day series becomes a timed meeting.
-func validateRecurrenceIDs[T any](components []T, state parserState, report componentErrorFunc, fields func(*T) (uid string, start, recurrenceID model.DateTime)) error {
+func validateRecurrenceIDs[T any](components []T, state parserState, report componentErrorFunc, fields func(*T) (uid string, start, recurrenceID *model.DateTime)) error {
 	var startForm map[string]model.DateTimeForm // by UID; built only if there is an override
 	for i := range components {
 		uid, _, recurrenceID := fields(&components[i])
@@ -180,17 +188,17 @@ func validateRecurrenceIDs[T any](components []T, state parserState, report comp
 // validateCalendarRecurrenceIDs applies validateRecurrenceIDs to every component
 // type that allows RECURRENCE-ID.
 func validateCalendarRecurrenceIDs(calendar *model.Calendar, report componentErrorFunc) error {
-	if err := validateRecurrenceIDs(calendar.Events, stateEvent, report, func(e *model.Event) (uid string, start, recurrenceID model.DateTime) {
-		return e.UID, e.Start, e.RecurrenceID
+	if err := validateRecurrenceIDs(calendar.Events, stateEvent, report, func(e *model.Event) (uid string, start, recurrenceID *model.DateTime) {
+		return e.UID, &e.Start, &e.RecurrenceID
 	}); err != nil {
 		return err
 	}
-	if err := validateRecurrenceIDs(calendar.Todos, stateTodo, report, func(t *model.Todo) (uid string, start, recurrenceID model.DateTime) {
-		return t.UID, t.DTStart, t.RecurrenceID
+	if err := validateRecurrenceIDs(calendar.Todos, stateTodo, report, func(t *model.Todo) (uid string, start, recurrenceID *model.DateTime) {
+		return t.UID, &t.DTStart, &t.RecurrenceID
 	}); err != nil {
 		return err
 	}
-	return validateRecurrenceIDs(calendar.Journals, stateJournal, report, func(j *model.Journal) (uid string, start, recurrenceID model.DateTime) {
-		return j.UID, j.DTStart, j.RecurrenceID
+	return validateRecurrenceIDs(calendar.Journals, stateJournal, report, func(j *model.Journal) (uid string, start, recurrenceID *model.DateTime) {
+		return j.UID, &j.DTStart, &j.RecurrenceID
 	})
 }

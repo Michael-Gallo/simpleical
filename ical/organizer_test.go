@@ -10,10 +10,10 @@ import (
 )
 
 func BenchmarkParseOrganizer(b *testing.B) {
-	params := map[string]string{"CN": "My Org"}
-	value := "MAILTO:dc@example.com"
+	params := paramList{{key: "CN", val: "My Org"}}
+	value := []byte("MAILTO:dc@example.com")
 	for b.Loop() {
-		_, _ = parseOrganizer(value, params)
+		_, _ = parseOrganizerBytes(value, params)
 	}
 }
 
@@ -81,7 +81,7 @@ func TestParseOrganizer(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			organizer, err := parseOrganizer(testCase.value, testCase.params)
+			organizer, err := parseOrganizerBytes([]byte(testCase.value), paramsFromMap(testCase.params))
 			if testCase.expectedError != nil {
 				require.ErrorIs(t, err, testCase.expectedError)
 				assert.Nil(t, organizer)

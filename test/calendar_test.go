@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/michael-gallo/simpleical/ical"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
@@ -530,4 +531,23 @@ func TestReadSingleEmptyReaderReturnsNoCalendarFound(t *testing.T) {
 	calendar, err := ical.ReadSingle(io.MultiReader())
 	require.ErrorIs(t, err, icalerr.ErrNoCalendarFound)
 	assert.Nil(t, calendar)
+}
+
+func TestReadSingleOneByteStreaming(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+	}{
+		{"folded lines", testValidCalendarFoldedLinesInput},
+		{"carriage returns", testValidCalendarWithCarriageReturnsInput},
+		{"full calendar", testValidCalendarInput},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want, err := ical.ReadSingle(strings.NewReader(tc.input))
+			require.NoError(t, err)
+			got, err := ical.ReadSingle(iotest.OneByteReader(strings.NewReader(tc.input)))
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+		})
+	}
 }

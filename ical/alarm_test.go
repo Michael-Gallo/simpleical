@@ -17,15 +17,15 @@ func TestIsKnownAlarmAction(t *testing.T) {
 }
 
 func TestParseTriggerRejectsRelatedOnAbsolute(t *testing.T) {
-	_, err := parseTrigger("19980101T050000Z", map[string]string{
-		model.ParamRelated: string(model.TriggerRelatedEnd),
+	_, err := parseTriggerBytes([]byte("19980101T050000Z"), paramList{
+		{key: model.ParamRelated, val: string(model.TriggerRelatedEnd)},
 	})
 	require.ErrorIs(t, err, icalerr.ErrInvalidAlarmTrigger)
 }
 
 func TestParseTriggerAllowsRelatedEndOnDuration(t *testing.T) {
-	trig, err := parseTrigger("-PT15M", map[string]string{
-		model.ParamRelated: string(model.TriggerRelatedEnd),
+	trig, err := parseTriggerBytes([]byte("-PT15M"), paramList{
+		{key: model.ParamRelated, val: string(model.TriggerRelatedEnd)},
 	})
 	require.NoError(t, err)
 	require.NotNil(t, trig.Duration)

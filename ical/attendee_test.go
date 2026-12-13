@@ -11,10 +11,13 @@ import (
 )
 
 func BenchmarkParseAttendee(b *testing.B) {
-	params := map[string]string{model.ParamCN: "Jane Doe", model.ParamRole: "REQ-PARTICIPANT"}
-	value := "mailto:jdoe@example.com"
+	params := paramList{
+		{key: model.ParamCN, val: "Jane Doe"},
+		{key: model.ParamRole, val: "REQ-PARTICIPANT"},
+	}
+	value := []byte("mailto:jdoe@example.com")
 	for b.Loop() {
-		_, _ = parseAttendee(value, params)
+		_, _ = parseAttendeeBytes(value, params)
 	}
 }
 
@@ -116,14 +119,14 @@ func TestParseAttendee(t *testing.T) {
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			attendee, err := parseAttendee(testCase.value, testCase.params)
+			attendee, err := parseAttendeeBytes([]byte(testCase.value), paramsFromMap(testCase.params))
 			if testCase.expectedError != nil {
 				require.ErrorIs(t, err, testCase.expectedError)
-				assert.Nil(t, attendee)
+				assert.Equal(t, model.Attendee{}, attendee)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, testCase.expectedAttendee, attendee)
+			assert.Equal(t, *testCase.expectedAttendee, attendee)
 		})
 	}
 }

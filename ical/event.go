@@ -2,7 +2,6 @@ package ical
 
 import (
 	"fmt"
-	"net/url"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -12,49 +11,49 @@ import (
 const eventLocation = "Event"
 
 // parseEventProperty parses a single property line and adds it to the provided vevent.
-func parseEventProperty(propertyName string, value string, params map[string]string, event *model.Event) error {
-	switch propertyName {
-	case model.PropDTStart:
-		return setOnceTimePropertyWithParams(&event.Start, value, params, propertyName, eventLocation)
-	case model.PropDTStamp:
-		return setOnceUTCTimePropertyWithParams(&event.DTStamp, value, params, propertyName, eventLocation)
+func (p *parser) parseEventProperty(id propID, propertyName string, value []byte, params paramList, event *model.Event) error {
+	switch id { //nolint:exhaustive // event handles its RFC 5545 properties; others delegate to parseExtensionProperty
+	case propDTStart:
+		return setOnceTimeBytes(&event.Start, value, params, id, propertyName, eventLocation, &p.sawLocalTZ)
+	case propDTStamp:
+		return setOnceUTCTimeBytes(&event.DTStamp, value, params, id, propertyName, eventLocation)
 
 	// End and Duration are mutually exclusive
-	case model.PropDTEnd:
+	case propDTEnd:
 		if !event.Duration.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDtend
 		}
-		return setOnceTimePropertyWithParams(&event.End, value, params, propertyName, eventLocation)
-	case model.PropDuration:
+		return setOnceTimeBytes(&event.End, value, params, id, propertyName, eventLocation, &p.sawLocalTZ)
+	case propDuration:
 		if !event.End.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDtend
 		}
-		return setOncePositiveDurationProperty(&event.Duration, value, propertyName, eventLocation)
-	case model.PropLastModified:
-		return setOnceUTCTimePropertyWithParams(&event.LastModified, value, params, propertyName, eventLocation)
+		return setOncePositiveDurationBytes(&event.Duration, value, propertyName, eventLocation)
+	case propLastModified:
+		return setOnceUTCTimeBytes(&event.LastModified, value, params, id, propertyName, eventLocation)
 
-	case model.PropSummary:
-		return setOnceTextProperty(&event.Summary, value, params, propertyName, eventLocation)
-	case model.PropDescription:
-		return setOnceTextProperty(&event.Description, value, params, propertyName, eventLocation)
-	case model.PropLocation:
-		return setOnceTextProperty(&event.Location, value, params, propertyName, eventLocation)
-	case model.PropUID:
-		return setOnceUID(&event.UID, value, eventLocation)
-	case model.PropClass:
-		class, err := parseClass(value)
+	case propSummary:
+		return setOnceTextBytes(&event.Summary, value, params, propertyName, eventLocation)
+	case propDescription:
+		return setOnceTextBytes(&event.Description, value, params, propertyName, eventLocation)
+	case propLocation:
+		return setOnceTextBytes(&event.Location, value, params, propertyName, eventLocation)
+	case propUID:
+		return setOnceUIDBytes(&event.UID, value, eventLocation)
+	case propClass:
+		class, err := parseClassBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&event.Class, class, propertyName, eventLocation)
-	case model.PropCreated:
-		return setOnceUTCTimePropertyWithParams(&event.Created, value, params, propertyName, eventLocation)
-	case model.PropPriority:
-		return setOnceBoundedInt(&event.Priority, value, 0, 9, icalerr.ErrInvalidPriority, propertyName, eventLocation)
-	case model.PropURL:
-		return setOnceProperty(&event.URL, value, propertyName, eventLocation)
-	case model.PropRecurrenceID:
-		if err := setOnceTimePropertyWithParams(&event.RecurrenceID, value, params, propertyName, eventLocation); err != nil {
+	case propCreated:
+		return setOnceUTCTimeBytes(&event.Created, value, params, id, propertyName, eventLocation)
+	case propPriority:
+		return setOnceBoundedIntBytes(&event.Priority, value, 0, 9, icalerr.ErrInvalidPriority, propertyName, eventLocation)
+	case propURL:
+		return setOnceProperty(&event.URL, string(value), propertyName, eventLocation)
+	case propRecurrenceID:
+		if err := setOnceTimeBytes(&event.RecurrenceID, value, params, id, propertyName, eventLocation, &p.sawLocalTZ); err != nil {
 			return err
 		}
 		rangeParam, err := parseRecurrenceIDRange(params)
@@ -63,88 +62,90 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 			return err
 		}
 		event.RecurrenceIDRange = rangeParam
+		p.sawRecurrenceID = true
 		return nil
-	case model.PropContact:
-		return appendTextProperty(&event.Contacts, value, params)
+	case propContact:
+		return appendTextBytes(&event.Contacts, value, params)
 
-	case model.PropStatus:
-		status, err := parseEventStatus(value)
+	case propStatus:
+		status, err := parseEventStatusBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&event.Status, status, propertyName, eventLocation)
-	case model.PropTransp:
-		transp, err := parseTransp(value)
+	case propTransp:
+		transp, err := parseTranspBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&event.Transp, transp, propertyName, eventLocation)
-	case model.PropSequence:
-		return setOnceIntProperty(&event.Sequence, value, propertyName, eventLocation)
-	case model.PropOrganizer:
-		organizer, err := parseOrganizer(value, params)
+	case propSequence:
+		return setOnceIntBytes(&event.Sequence, value, propertyName, eventLocation)
+	case propOrganizer:
+		organizer, err := parseOrganizerBytes(value, params)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&event.Organizer, organizer, propertyName, eventLocation)
-	case model.PropComment:
-		return appendTextProperty(&event.Comment, value, params)
-	case model.PropCategories:
-		return appendTextListProperty(&event.Categories, value)
-	case model.PropGeo:
+	case propComment:
+		return appendTextBytes(&event.Comment, value, params)
+	case propCategories:
+		return appendTextListBytes(&event.Categories, value)
+	case propGeo:
 		if event.Geo != nil {
-			return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, eventLocation)
+			return errDuplicateProperty(propertyName, eventLocation)
 		}
-		geo, err := parseGeo(value)
+		geo, err := parseGeoBytes(value)
 		if err != nil {
 			return err
 		}
 		event.Geo = &geo
-	case model.PropRRule:
-		rule, err := rrule.ParseRRule(value)
+	case propRRule:
+		rule, err := rrule.ParseRRule(string(value))
 		if err != nil {
 			return fmt.Errorf("%w: %w", icalerr.ErrInvalidRRule, err)
 		}
 		return setOnceProperty(&event.RRule, rule, propertyName, eventLocation)
-	case model.PropAttach:
-		attachment, err := parseAttachment(value, params)
+	case propAttach:
+		attachment, err := parseAttachmentBytes(value, params)
 		if err != nil {
 			return err
 		}
-		event.Attach = append(event.Attach, *attachment)
+		event.Attach = append(event.Attach, attachment)
 		return nil
-	case model.PropAttendee:
-		attendee, err := parseAttendee(value, params)
+	case propAttendee:
+		attendee, err := parseAttendeeBytes(value, params)
 		if err != nil {
 			return err
 		}
-		event.Attendees = append(event.Attendees, *attendee)
+		event.Attendees = append(event.Attendees, attendee)
 		return nil
-	case model.PropExDate:
-		return appendCommaSeparatedTimePropertyWithParams(&event.ExceptionDates, value, params, propertyName, eventLocation)
-	case model.PropRequestStatus:
-		event.RequestStatus = append(event.RequestStatus, value)
-	case model.PropRelatedTo:
-		return appendRelatedToProperty(&event.Related, value, params)
-	case model.PropResources:
-		return appendTextListProperty(&event.Resources, value)
-	case model.PropRDate:
-		return appendRDateProperty(&event.Rdate, value, params, propertyName, eventLocation)
+	case propExDate:
+		return appendCommaSeparatedTimeBytes(&event.ExceptionDates, value, params, propertyName, eventLocation, &p.sawLocalTZ)
+	case propRequestStatus:
+		event.RequestStatus = append(event.RequestStatus, string(value))
+	case propRelatedTo:
+		return appendRelatedToBytes(&event.Related, value, params)
+	case propResources:
+		return appendTextListBytes(&event.Resources, value)
+	case propRDate:
+		return appendRDateBytes(&event.Rdate, value, params, propertyName, eventLocation, &p.sawLocalTZ)
 	default:
-		return parseExtensionProperty(&event.XProp, &event.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&event.XProp, &event.IANAProp, id, propertyName, value, params)
 	}
 	return nil
 }
 
-// parseOrganizer parses a calendar line starting with ORGANIZER.
-func parseOrganizer(value string, params map[string]string) (*model.Organizer, error) {
+// parseOrganizerBytes parses a calendar line starting with ORGANIZER from bytes.
+func parseOrganizerBytes(value []byte, params paramList) (*model.Organizer, error) {
 	organizer := &model.Organizer{}
-	for propName, propValue := range params {
+	for i := range params {
+		propName, propValue := params[i].key, params[i].val
 		switch propName {
 		case model.ParamCN:
 			organizer.CommonName = propValue
 		case model.ParamDir:
-			parsedURI, err := url.Parse(propValue)
+			parsedURI, err := parseURIString(propValue)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %w", icalerr.ErrInvalidOrganizer, err)
 			}
@@ -152,7 +153,7 @@ func parseOrganizer(value string, params map[string]string) (*model.Organizer, e
 		case model.ParamLanguage:
 			organizer.Language = propValue
 		case model.ParamSentBy:
-			parsedURI, err := url.Parse(propValue)
+			parsedURI, err := parseURIString(propValue)
 			if err != nil {
 				return nil, fmt.Errorf("%w: %w", icalerr.ErrInvalidOrganizer, err)
 			}
@@ -165,7 +166,7 @@ func parseOrganizer(value string, params map[string]string) (*model.Organizer, e
 		}
 	}
 
-	parsedURI, err := url.Parse(value)
+	parsedURI, err := parseURIBytes(value)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", icalerr.ErrInvalidOrganizer, err)
 	}

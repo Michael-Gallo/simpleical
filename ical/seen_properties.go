@@ -1,11 +1,251 @@
 package ical
 
 import (
-	"fmt"
-
-	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
 )
+
+// Structural and non-RFC-5545 property names matched alongside model.Prop* tokens.
+const (
+	propNameBegin = "BEGIN"
+	propNameEnd   = "END"
+	// propAcknowledgedName is the ACKNOWLEDGED property that RFC 9074 section 6 adds to VALARM.
+	propAcknowledgedName = "ACKNOWLEDGED"
+	calendarLocation     = "VCALENDAR"
+)
+
+// propID uniquely identifies every known iCalendar property name so content-line
+// parsing classifies a property once and downstream duplicate checks, component
+// dispatch, and RFC-5545 membership checks avoid repeated string comparisons.
+type propID uint8
+
+const (
+	propUnknown propID = iota
+	propBegin
+	propEnd
+
+	// RFC 5545 properties (all 46). Keep this contiguous range from propAction
+	// through propVersion so isRFCDefined is a single range check.
+	propAction
+	propAttach
+	propAttendee
+	propCategories
+	propClass
+	propComment
+	propCompleted
+	propContact
+	propCreated
+	propDescription
+	propDTEnd
+	propDTStamp
+	propDTStart
+	propDue
+	propDuration
+	propExDate
+	propFreeBusy
+	propGeo
+	propLastModified
+	propLocation
+	propOrganizer
+	propPercentComplete
+	propPriority
+	propRDate
+	propRecurrenceID
+	propRelatedTo
+	propRepeat
+	propRequestStatus
+	propResources
+	propRRule
+	propSequence
+	propStatus
+	propSummary
+	propTransp
+	propTrigger
+	propTZID
+	propTZName
+	propTZOffsetFrom
+	propTZOffsetTo
+	propTZURL
+	propUID
+	propURL
+	propCalscale
+	propMethod
+	propProdID
+	propVersion
+
+	// Extensions recognized specially or preserved verbatim.
+	propAcknowledged
+	propXExtension
+	propIANAExtension
+)
+
+// propNames maps known propIDs to their canonical uppercase string constants
+// so parsing standard properties never allocates a string for the property name.
+var propNames = [...]string{
+	propBegin:           propNameBegin,
+	propEnd:             propNameEnd,
+	propAction:          model.PropAction,
+	propAttach:          model.PropAttach,
+	propAttendee:        model.PropAttendee,
+	propCategories:      model.PropCategories,
+	propClass:           model.PropClass,
+	propComment:         model.PropComment,
+	propCompleted:       model.PropCompleted,
+	propContact:         model.PropContact,
+	propCreated:         model.PropCreated,
+	propDescription:     model.PropDescription,
+	propDTEnd:           model.PropDTEnd,
+	propDTStamp:         model.PropDTStamp,
+	propDTStart:         model.PropDTStart,
+	propDue:             model.PropDue,
+	propDuration:        model.PropDuration,
+	propExDate:          model.PropExDate,
+	propFreeBusy:        model.PropFreeBusy,
+	propGeo:             model.PropGeo,
+	propLastModified:    model.PropLastModified,
+	propLocation:        model.PropLocation,
+	propOrganizer:       model.PropOrganizer,
+	propPercentComplete: model.PropPercentComplete,
+	propPriority:        model.PropPriority,
+	propRDate:           model.PropRDate,
+	propRecurrenceID:    model.PropRecurrenceID,
+	propRelatedTo:       model.PropRelatedTo,
+	propRepeat:          model.PropRepeat,
+	propRequestStatus:   model.PropRequestStatus,
+	propResources:       model.PropResources,
+	propRRule:           model.PropRRule,
+	propSequence:        model.PropSequence,
+	propStatus:          model.PropStatus,
+	propSummary:         model.PropSummary,
+	propTransp:          model.PropTransp,
+	propTrigger:         model.PropTrigger,
+	propTZID:            model.PropTZID,
+	propTZName:          model.PropTZName,
+	propTZOffsetFrom:    model.PropTZOffsetFrom,
+	propTZOffsetTo:      model.PropTZOffsetTo,
+	propTZURL:           model.PropTZURL,
+	propUID:             model.PropUID,
+	propURL:             model.PropURL,
+	propCalscale:        model.PropCalscale,
+	propMethod:          model.PropMethod,
+	propProdID:          model.PropProdID,
+	propVersion:         model.PropVersion,
+	propAcknowledged:    propAcknowledgedName,
+}
+
+// isRFCDefined reports whether id names one of the 46 properties defined by RFC 5545.
+func isRFCDefined(id propID) bool {
+	return id >= propAction && id <= propVersion
+}
+
+// lookupPropIDBytes resolves an already-uppercased ASCII property name to its propID.
+// Converting []byte in a switch header does not allocate in Go.
+func lookupPropIDBytes(name []byte) propID {
+	if len(name) >= 2 && name[0] == 'X' && name[1] == '-' {
+		return propXExtension
+	}
+	switch string(name) {
+	case propNameBegin:
+		return propBegin
+	case propNameEnd:
+		return propEnd
+	case model.PropDTStart:
+		return propDTStart
+	case model.PropDTEnd:
+		return propDTEnd
+	case model.PropDTStamp:
+		return propDTStamp
+	case model.PropUID:
+		return propUID
+	case model.PropSummary:
+		return propSummary
+	case model.PropDescription:
+		return propDescription
+	case model.PropLocation:
+		return propLocation
+	case model.PropStatus:
+		return propStatus
+	case model.PropSequence:
+		return propSequence
+	case model.PropTransp:
+		return propTransp
+	case model.PropClass:
+		return propClass
+	case model.PropCreated:
+		return propCreated
+	case model.PropLastModified:
+		return propLastModified
+	case model.PropOrganizer:
+		return propOrganizer
+	case model.PropAttendee:
+		return propAttendee
+	case model.PropCategories:
+		return propCategories
+	case model.PropComment:
+		return propComment
+	case model.PropContact:
+		return propContact
+	case model.PropAttach:
+		return propAttach
+	case model.PropRRule:
+		return propRRule
+	case model.PropExDate:
+		return propExDate
+	case model.PropRDate:
+		return propRDate
+	case model.PropRecurrenceID:
+		return propRecurrenceID
+	case model.PropDuration:
+		return propDuration
+	case model.PropPriority:
+		return propPriority
+	case model.PropGeo:
+		return propGeo
+	case model.PropURL:
+		return propURL
+	case model.PropRelatedTo:
+		return propRelatedTo
+	case model.PropResources:
+		return propResources
+	case model.PropRequestStatus:
+		return propRequestStatus
+	case model.PropAction:
+		return propAction
+	case model.PropTrigger:
+		return propTrigger
+	case model.PropRepeat:
+		return propRepeat
+	case model.PropDue:
+		return propDue
+	case model.PropCompleted:
+		return propCompleted
+	case model.PropPercentComplete:
+		return propPercentComplete
+	case model.PropFreeBusy:
+		return propFreeBusy
+	case model.PropTZID:
+		return propTZID
+	case model.PropTZName:
+		return propTZName
+	case model.PropTZOffsetFrom:
+		return propTZOffsetFrom
+	case model.PropTZOffsetTo:
+		return propTZOffsetTo
+	case model.PropTZURL:
+		return propTZURL
+	case model.PropProdID:
+		return propProdID
+	case model.PropVersion:
+		return propVersion
+	case model.PropCalscale:
+		return propCalscale
+	case model.PropMethod:
+		return propMethod
+	case propAcknowledgedName:
+		return propAcknowledged
+	default:
+		return propIANAExtension
+	}
+}
 
 // propertyBit is one bit per property that some component allows only once.
 type propertyBit uint64
@@ -68,80 +308,69 @@ const (
 	alarmOnce      = bitAction | bitTrigger | bitDuration | bitRepeat | bitDescription | bitSummary
 )
 
-// propertyBitFor returns the bit for an upper-case property name, or 0 if no
-// component limits that property to one occurrence.
-func propertyBitFor(name string) propertyBit {
-	switch name {
-	case model.PropProdID:
-		return bitProdID
-	case model.PropVersion:
-		return bitVersion
-	case model.PropCalscale:
-		return bitCalscale
-	case model.PropMethod:
-		return bitMethod
-	case model.PropDTStamp:
-		return bitDTStamp
-	case model.PropUID:
-		return bitUID
-	case model.PropDTStart:
-		return bitDTStart
-	case model.PropClass:
-		return bitClass
-	case model.PropCreated:
-		return bitCreated
-	case model.PropDescription:
-		return bitDescription
-	case model.PropGeo:
-		return bitGeo
-	case model.PropLastModified:
-		return bitLastModified
-	case model.PropLocation:
-		return bitLocation
-	case model.PropOrganizer:
-		return bitOrganizer
-	case model.PropPriority:
-		return bitPriority
-	case model.PropSequence:
-		return bitSequence
-	case model.PropStatus:
-		return bitStatus
-	case model.PropSummary:
-		return bitSummary
-	case model.PropTransp:
-		return bitTransp
-	case model.PropURL:
-		return bitURL
-	case model.PropRecurrenceID:
-		return bitRecurrenceID
-	case model.PropDTEnd:
-		return bitDTEnd
-	case model.PropDuration:
-		return bitDuration
-	case model.PropCompleted:
-		return bitCompleted
-	case model.PropPercentComplete:
-		return bitPercentComplete
-	case model.PropDue:
-		return bitDue
-	case model.PropContact:
-		return bitContact
-	case model.PropTZID:
-		return bitTZID
-	case model.PropTZURL:
-		return bitTZURL
-	case model.PropTZOffsetFrom:
-		return bitTZOffsetFrom
-	case model.PropTZOffsetTo:
-		return bitTZOffsetTo
-	case model.PropAction:
-		return bitAction
-	case model.PropTrigger:
-		return bitTrigger
-	case model.PropRepeat:
-		return bitRepeat
-	}
-	return 0
+// propBits maps each propID to its single-occurrence propertyBit, or 0 if no
+// component restricts it to one occurrence.
+var propBits = [propIANAExtension + 1]propertyBit{
+	propProdID:          bitProdID,
+	propVersion:         bitVersion,
+	propCalscale:        bitCalscale,
+	propMethod:          bitMethod,
+	propDTStamp:         bitDTStamp,
+	propUID:             bitUID,
+	propDTStart:         bitDTStart,
+	propClass:           bitClass,
+	propCreated:         bitCreated,
+	propDescription:     bitDescription,
+	propGeo:             bitGeo,
+	propLastModified:    bitLastModified,
+	propLocation:        bitLocation,
+	propOrganizer:       bitOrganizer,
+	propPriority:        bitPriority,
+	propSequence:        bitSequence,
+	propStatus:          bitStatus,
+	propSummary:         bitSummary,
+	propTransp:          bitTransp,
+	propURL:             bitURL,
+	propRecurrenceID:    bitRecurrenceID,
+	propDTEnd:           bitDTEnd,
+	propDuration:        bitDuration,
+	propCompleted:       bitCompleted,
+	propPercentComplete: bitPercentComplete,
+	propDue:             bitDue,
+	propContact:         bitContact,
+	propTZID:            bitTZID,
+	propTZURL:           bitTZURL,
+	propTZOffsetFrom:    bitTZOffsetFrom,
+	propTZOffsetTo:      bitTZOffsetTo,
+	propAction:          bitAction,
+	propTrigger:         bitTrigger,
+	propRepeat:          bitRepeat,
+}
+
+// stateOnce maps each parserState to the bitmask of properties allowed at most once.
+var stateOnce = [stateFinished + 1]propertyBit{
+	stateCalendar: calendarOnce,
+	stateEvent:    eventOnce,
+	stateTimezone: timezoneOnce,
+	stateTodo:     todoOnce,
+	stateJournal:  journalOnce,
+	stateFreebusy: freeBusyOnce,
+	stateAlarm:    alarmOnce,
+	stateStandard: observanceOnce,
+	stateDaylight: observanceOnce,
+}
+
+// stateLocation maps each parserState to the component name used in duplicate errors.
+var stateLocation = [stateFinished + 1]string{
+	stateCalendar: calendarLocation,
+	stateEvent:    eventLocation,
+	stateTimezone: timezoneLocation,
+	stateTodo:     todoLocation,
+	stateJournal:  journalLocation,
+	stateFreebusy: freeBusyLocation,
+	stateAlarm:    alarmLocation,
+	stateStandard: timezoneLocation,
+	stateDaylight: timezoneLocation,
 }
 
 // seenProperties records which single-occurrence properties the open
@@ -164,42 +393,37 @@ func (s *seenProperties) begin(state parserState) {
 	}
 }
 
-// mark records propertyName in the component open in state and returns a
-// duplicate error if that component allows it only once and already has it.
-func (s *seenProperties) mark(state parserState, propertyName string) error {
-	bit := propertyBitFor(propertyName)
-	if bit == 0 {
-		return nil
-	}
-	var seen *propertyBit
-	var once propertyBit
-	var location string
-	switch state {
+// slot returns the bitmask tracking single-occurrence properties for state.
+func (s *seenProperties) slot(state parserState) *propertyBit {
+	switch state { //nolint:exhaustive // calendar uses calendar, sub-components use sub, all other components use component
 	case stateCalendar:
-		seen, once, location = &s.calendar, calendarOnce, "VCALENDAR"
-	case stateEvent:
-		seen, once, location = &s.component, eventOnce, eventLocation
-	case stateTodo:
-		seen, once, location = &s.component, todoOnce, todoLocation
-	case stateJournal:
-		seen, once, location = &s.component, journalOnce, journalLocation
-	case stateFreebusy:
-		seen, once, location = &s.component, freeBusyOnce, freeBusyLocation
-	case stateTimezone:
-		seen, once, location = &s.component, timezoneOnce, timezoneLocation
-	case stateStandard, stateDaylight:
-		seen, once, location = &s.sub, observanceOnce, timezoneLocation
-	case stateAlarm:
-		seen, once, location = &s.sub, alarmOnce, alarmLocation
-	case stateSkipComponent, stateFinished:
-		return nil
+		return &s.calendar
+	case stateAlarm, stateStandard, stateDaylight:
+		return &s.sub
+	default:
+		return &s.component
 	}
-	if bit&once == 0 {
-		return nil
+}
+
+// markID records id in the component open in state and returns the marked bit
+// (0 if not restricted), or a duplicate error if already present.
+func (s *seenProperties) markID(state parserState, id propID) (propertyBit, error) {
+	bit := propBits[id]
+	if bit&stateOnce[state] == 0 {
+		return 0, nil
 	}
+	seen := s.slot(state)
 	if *seen&bit != 0 {
-		return fmt.Errorf(icalerr.ErrDuplicatePropertyInComponentFormat, icalerr.ErrDuplicatePropertyInComponent, propertyName, location)
+		return 0, errDuplicateProperty(propNames[id], stateLocation[state])
 	}
 	*seen |= bit
-	return nil
+	return bit, nil
+}
+
+// unmark clears bit in the component open in state after a property line fails
+// validation, allowing a later valid occurrence in ReadLenient.
+func (s *seenProperties) unmark(state parserState, bit propertyBit) {
+	if bit != 0 {
+		*s.slot(state) &^= bit
+	}
 }

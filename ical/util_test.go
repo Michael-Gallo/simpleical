@@ -1,11 +1,24 @@
 package ical
 
 import (
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// paramsFromMap converts a test map into a paramList.
+func paramsFromMap(m map[string]string) paramList {
+	if len(m) == 0 {
+		return nil
+	}
+	ps := make(paramList, 0, len(m))
+	for k, v := range m {
+		ps = append(ps, paramKV{key: k, val: v})
+	}
+	return ps
+}
 
 func TestParseIcalLine(t *testing.T) {
 	testCases := []struct {
@@ -57,12 +70,13 @@ func TestParseIcalLine(t *testing.T) {
 			expectedError:        nil,
 		},
 	}
+	var p parser
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			propertyName, params, value, err := parseIcalLineWithReusableMap(testCase.line, make(map[string]string))
+			_, propertyName, params, value, err := p.parseContentLine([]byte(testCase.line))
 			assert.Equal(t, testCase.expectedPropertyName, propertyName)
-			assert.Equal(t, testCase.expectedParams, params)
-			assert.Equal(t, testCase.expectedValue, value)
+			assert.Equal(t, testCase.expectedParams, params.toMap())
+			assert.Equal(t, testCase.expectedValue, string(value))
 			assert.Equal(t, testCase.expectedError, err)
 		})
 	}
@@ -92,19 +106,54 @@ func TestFindUnquotedColonIndex(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			index := findUnquotedColonIndex(testCase.line)
+			index := findUnquotedColonIndexBytes([]byte(testCase.line))
 			assert.Equal(t, testCase.expectedIndex, index)
 		})
 	}
 }
 
 func TestParseFloat(t *testing.T) {
-	for _, valid := range []string{"0", "37.386013", "-122.082932", "+1.5", "1000000.0000001"} {
-		_, err := parseFloat(valid)
-		require.NoError(t, err, valid)
+	for _, tc := range []struct {
+		in   string
+		want float64
+	}{
+		{"0", 0},
+		{"37.386013", 37.386013},
+		{"-122.082932", -122.082932},
+		{"+1.5", 1.5},
+		{"1000000.0000001", 1000000.0000001},
+	} {
+		got, err := parseFloatBytes([]byte(tc.in))
+		require.NoError(t, err, tc.in)
+		assert.InDelta(t, tc.want, got, 1e-12, tc.in)
 	}
 	for _, invalid := range []string{"", "-", "+-1", "NaN", "Inf", "0x1p4", "1e2", "1_0", ".5", "5."} {
-		_, err := parseFloat(invalid)
+		_, err := parseFloatBytes([]byte(invalid))
 		require.Error(t, err, invalid)
+	}
+}
+
+func TestParseURIMatchesNetURL(t *testing.T) {
+	inputs := []string{
+		"mailto:jdoe@example.com",
+		"MAILTO:dc@example.com",
+		"MailTo:dc@example.com:8080",
+		"mailto:user@example.com?subject=hello",
+		"mailto:user@example.com#frag",
+		"mailto:user%20name@example.com",
+		"mailto://example.com/user",
+		"mailto:",
+		"mailto:bad\x00char@example.com",
+		"https://example.com/path?a=1",
+	}
+	for _, in := range inputs {
+		want, wantErr := url.Parse(in)
+		got, gotErr := parseURIBytes([]byte(in))
+		if wantErr != nil {
+			require.Error(t, gotErr, in)
+			continue
+		}
+		require.NoError(t, gotErr, in)
+		assert.Equal(t, want, got, in)
 	}
 }

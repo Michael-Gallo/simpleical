@@ -9,17 +9,19 @@ import (
 	"github.com/michael-gallo/simpleical/model"
 )
 
-// parseAttendee parses a calendar line starting with ATTENDEE.
-func parseAttendee(value string, params map[string]string) (*model.Attendee, error) {
-	attendee := &model.Attendee{}
-	for propName, propValue := range params {
+// parseAttendeeBytes parses a calendar line starting with ATTENDEE into a value
+// struct, avoiding a throwaway 192-byte heap allocation per attendee.
+func parseAttendeeBytes(value []byte, params paramList) (model.Attendee, error) {
+	var attendee model.Attendee
+	for i := range params {
+		propName, propValue := params[i].key, params[i].val
 		switch propName {
 		case model.ParamCN:
 			attendee.CommonName = propValue
 		case model.ParamDir:
 			parsedURI, err := parseCalAddress(propValue)
 			if err != nil {
-				return nil, err
+				return model.Attendee{}, err
 			}
 			attendee.Directory = parsedURI
 		case model.ParamLanguage:
@@ -27,7 +29,7 @@ func parseAttendee(value string, params map[string]string) (*model.Attendee, err
 		case model.ParamSentBy:
 			parsedURI, err := parseCalAddress(propValue)
 			if err != nil {
-				return nil, err
+				return model.Attendee{}, err
 			}
 			attendee.SentBy = parsedURI
 		case model.ParamCUType:
@@ -37,30 +39,29 @@ func parseAttendee(value string, params map[string]string) (*model.Attendee, err
 		case model.ParamPartStat:
 			attendee.PartStat = propValue
 		case model.ParamRSVP:
-			switch strings.ToUpper(propValue) {
-			case model.ParamTrue:
+			if propValue == model.ParamTrue || strings.EqualFold(propValue, model.ParamTrue) {
 				attendee.RSVP = true
-			case model.ParamFalse:
+			} else if propValue == model.ParamFalse || strings.EqualFold(propValue, model.ParamFalse) {
 				attendee.RSVP = false
-			default:
-				return nil, fmt.Errorf("%w: invalid RSVP value %q", icalerr.ErrInvalidAttendee, propValue)
+			} else {
+				return model.Attendee{}, fmt.Errorf("%w: invalid RSVP value %q", icalerr.ErrInvalidAttendee, propValue)
 			}
 		case model.ParamMember:
 			addresses, err := parseCalAddressList(propValue)
 			if err != nil {
-				return nil, err
+				return model.Attendee{}, err
 			}
 			attendee.Member = addresses
 		case model.ParamDelegatedTo:
 			addresses, err := parseCalAddressList(propValue)
 			if err != nil {
-				return nil, err
+				return model.Attendee{}, err
 			}
 			attendee.DelegatedTo = addresses
 		case model.ParamDelegatedFrom:
 			addresses, err := parseCalAddressList(propValue)
 			if err != nil {
-				return nil, err
+				return model.Attendee{}, err
 			}
 			attendee.DelegatedFrom = addresses
 		default:
@@ -71,9 +72,9 @@ func parseAttendee(value string, params map[string]string) (*model.Attendee, err
 		}
 	}
 
-	parsedURI, err := parseCalAddress(value)
+	parsedURI, err := parseCalAddressBytes(value)
 	if err != nil {
-		return nil, err
+		return model.Attendee{}, err
 	}
 	attendee.CalAddress = parsedURI
 
@@ -82,7 +83,16 @@ func parseAttendee(value string, params map[string]string) (*model.Attendee, err
 
 // parseCalAddress parses a calendar user address (typically a mailto URI).
 func parseCalAddress(value string) (*url.URL, error) {
-	parsedURI, err := url.Parse(value)
+	parsedURI, err := parseURIString(value)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", icalerr.ErrInvalidAttendee, err)
+	}
+	return parsedURI, nil
+}
+
+// parseCalAddressBytes parses a calendar user address directly from bytes.
+func parseCalAddressBytes(value []byte) (*url.URL, error) {
+	parsedURI, err := parseURIBytes(value)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", icalerr.ErrInvalidAttendee, err)
 	}
@@ -91,7 +101,7 @@ func parseCalAddress(value string) (*url.URL, error) {
 
 // parseCalAddressList parses the value of MEMBER, DELEGATED-TO or DELEGATED-FROM.
 // RFC 5545 (3.2.11, 3.2.5, 3.2.4) allows only DQUOTE-quoted addresses separated by
-// commas, so the value must still have its quotes; splitParametersWithReusableMap keeps them.
+// commas, so the value must still have its quotes; parseContentLine keeps them.
 func parseCalAddressList(propValue string) ([]*url.URL, error) {
 	addresses := make([]*url.URL, 0, strings.Count(propValue, ",")+1)
 	rest := propValue

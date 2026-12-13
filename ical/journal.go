@@ -11,32 +11,32 @@ import (
 const journalLocation = "Journal"
 
 // parseJournalProperty parses a single property line and adds it to the provided journal.
-func parseJournalProperty(propertyName string, value string, params map[string]string, journal *model.Journal) error {
-	switch propertyName {
-	case model.PropDTStamp:
-		return setOnceUTCTimePropertyWithParams(&journal.DTStamp, value, params, propertyName, journalLocation)
-	case model.PropUID:
-		return setOnceUID(&journal.UID, value, journalLocation)
-	case model.PropClass:
-		class, err := parseClass(value)
+func (p *parser) parseJournalProperty(id propID, propertyName string, value []byte, params paramList, journal *model.Journal) error {
+	switch id { //nolint:exhaustive // journal handles its RFC 5545 properties; others delegate to parseExtensionProperty
+	case propDTStamp:
+		return setOnceUTCTimeBytes(&journal.DTStamp, value, params, id, propertyName, journalLocation)
+	case propUID:
+		return setOnceUIDBytes(&journal.UID, value, journalLocation)
+	case propClass:
+		class, err := parseClassBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&journal.Class, class, propertyName, journalLocation)
-	case model.PropCreated:
-		return setOnceUTCTimePropertyWithParams(&journal.Created, value, params, propertyName, journalLocation)
-	case model.PropDTStart:
-		return setOnceTimePropertyWithParams(&journal.DTStart, value, params, propertyName, journalLocation)
-	case model.PropLastModified:
-		return setOnceUTCTimePropertyWithParams(&journal.LastModified, value, params, propertyName, journalLocation)
-	case model.PropOrganizer:
-		organizer, err := parseOrganizer(value, params)
+	case propCreated:
+		return setOnceUTCTimeBytes(&journal.Created, value, params, id, propertyName, journalLocation)
+	case propDTStart:
+		return setOnceTimeBytes(&journal.DTStart, value, params, id, propertyName, journalLocation, &p.sawLocalTZ)
+	case propLastModified:
+		return setOnceUTCTimeBytes(&journal.LastModified, value, params, id, propertyName, journalLocation)
+	case propOrganizer:
+		organizer, err := parseOrganizerBytes(value, params)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&journal.Organizer, organizer, propertyName, journalLocation)
-	case model.PropRecurrenceID:
-		if err := setOnceTimePropertyWithParams(&journal.RecurrenceID, value, params, propertyName, journalLocation); err != nil {
+	case propRecurrenceID:
+		if err := setOnceTimeBytes(&journal.RecurrenceID, value, params, id, propertyName, journalLocation, &p.sawLocalTZ); err != nil {
 			return err
 		}
 		rangeParam, err := parseRecurrenceIDRange(params)
@@ -45,58 +45,59 @@ func parseJournalProperty(propertyName string, value string, params map[string]s
 			return err
 		}
 		journal.RecurrenceIDRange = rangeParam
+		p.sawRecurrenceID = true
 		return nil
-	case model.PropSequence:
-		return setOnceIntProperty(&journal.Sequence, value, propertyName, journalLocation)
-	case model.PropStatus:
-		status, err := parseJournalStatus(value)
+	case propSequence:
+		return setOnceIntBytes(&journal.Sequence, value, propertyName, journalLocation)
+	case propStatus:
+		status, err := parseJournalStatusBytes(value)
 		if err != nil {
 			return err
 		}
 		return setOnceProperty(&journal.Status, status, propertyName, journalLocation)
-	case model.PropSummary:
-		return setOnceTextProperty(&journal.Summary, value, params, propertyName, journalLocation)
-	case model.PropURL:
-		return setOnceProperty(&journal.URL, value, propertyName, journalLocation)
-	case model.PropRRule:
-		rule, err := rrule.ParseRRule(value)
+	case propSummary:
+		return setOnceTextBytes(&journal.Summary, value, params, propertyName, journalLocation)
+	case propURL:
+		return setOnceProperty(&journal.URL, string(value), propertyName, journalLocation)
+	case propRRule:
+		rule, err := rrule.ParseRRule(string(value))
 		if err != nil {
 			return fmt.Errorf("%w: %w", icalerr.ErrInvalidRRule, err)
 		}
 		return setOnceProperty(&journal.RRule, rule, propertyName, journalLocation)
 
 	// Repeatable properties
-	case model.PropAttach:
-		attachment, err := parseAttachment(value, params)
+	case propAttach:
+		attachment, err := parseAttachmentBytes(value, params)
 		if err != nil {
 			return err
 		}
-		journal.Attach = append(journal.Attach, *attachment)
+		journal.Attach = append(journal.Attach, attachment)
 		return nil
-	case model.PropAttendee:
-		attendee, err := parseAttendee(value, params)
+	case propAttendee:
+		attendee, err := parseAttendeeBytes(value, params)
 		if err != nil {
 			return err
 		}
-		journal.Attendees = append(journal.Attendees, *attendee)
-	case model.PropCategories:
-		return appendTextListProperty(&journal.Categories, value)
-	case model.PropComment:
-		return appendTextProperty(&journal.Comment, value, params)
-	case model.PropContact:
-		return appendTextProperty(&journal.Contacts, value, params)
-	case model.PropDescription:
-		return appendTextProperty(&journal.Description, value, params)
-	case model.PropExDate:
-		return appendCommaSeparatedTimePropertyWithParams(&journal.ExceptionDates, value, params, propertyName, journalLocation)
-	case model.PropRelatedTo:
-		return appendRelatedToProperty(&journal.Related, value, params)
-	case model.PropRDate:
-		return appendRDateProperty(&journal.Rdate, value, params, propertyName, journalLocation)
-	case model.PropRequestStatus:
-		journal.RequestStatus = append(journal.RequestStatus, value)
+		journal.Attendees = append(journal.Attendees, attendee)
+	case propCategories:
+		return appendTextListBytes(&journal.Categories, value)
+	case propComment:
+		return appendTextBytes(&journal.Comment, value, params)
+	case propContact:
+		return appendTextBytes(&journal.Contacts, value, params)
+	case propDescription:
+		return appendTextBytes(&journal.Description, value, params)
+	case propExDate:
+		return appendCommaSeparatedTimeBytes(&journal.ExceptionDates, value, params, propertyName, journalLocation, &p.sawLocalTZ)
+	case propRelatedTo:
+		return appendRelatedToBytes(&journal.Related, value, params)
+	case propRDate:
+		return appendRDateBytes(&journal.Rdate, value, params, propertyName, journalLocation, &p.sawLocalTZ)
+	case propRequestStatus:
+		journal.RequestStatus = append(journal.RequestStatus, string(value))
 	default:
-		return parseExtensionProperty(&journal.XProp, &journal.IANAProp, propertyName, value, params)
+		return parseExtensionProperty(&journal.XProp, &journal.IANAProp, id, propertyName, value, params)
 	}
 	return nil
 }
