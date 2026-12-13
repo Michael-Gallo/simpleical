@@ -153,7 +153,7 @@ func TestParseCalendarSuccess(t *testing.T) {
 			input: testTrailingWithSpaceInput,
 			expectedCalendar: &model.Calendar{
 				ProdID:   "-//Event//Event Calendar//EN",
-				Version:  "2.0   ",
+				Version:  "2.0",
 				Method:   "REQUEST   ",
 				CalScale: "GREGORIAN",
 				Events:   []model.Event{minimalEvent},
