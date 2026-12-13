@@ -2,7 +2,7 @@
 
 A fast iCalendar parser for Go that follows the iCalendar 2.0 spec, [RFC 5545](https://datatracker.ietf.org/doc/html/rfc5545), as closely as is reasonable.
 
-Until 1.0, minor releases may contain breaking API changes.
+As of v1.0.0 the public API follows [semantic versioning](https://semver.org/): breaking changes only come with a new major version.
 
 It returns typed RFC 5545 objects (`Calendar`, `Event`, `Todo`, `DateTime`, `rrule.RRule`, and so on), not a bag of property names and raw strings, and not a list of expanded event instances. Recurrence rules are parsed and stored; expanding them is left to the caller.
 
@@ -79,7 +79,7 @@ These numbers measure each library’s public parse entrypoint on the same ICS b
 
 **This is not the same amount of work.** simple-ical parses into typed fields (`Event.Summary`, `DateTime`, `rrule.RRule`, and so on) and checks RFC 5545 rules (required properties, duplicates, DTEND vs DURATION, TZID references, enums). [golang-ical](https://github.com/arran4/golang-ical/releases/tag/v0.3.6) and [emersion/go-ical](https://pkg.go.dev/github.com/emersion/go-ical@v0.0.0-20250609112844-439c63cef608) do not map properties into typed fields and they do not validate the calendar.
 
-[gocal v0.9.1](https://github.com/apognu/gocal/releases/tag/v0.9.1) is in many ways a different product: VEVENT-only, and it expands recurrences during `Parse()`. Because of this we only compare it to VEVENT-only calendars without recurrence rules. golang-ical and emersion can serialize; that is not measured here. simple-ical is v0.6.1.
+[gocal v0.9.1](https://github.com/apognu/gocal/releases/tag/v0.9.1) is in many ways a different product: VEVENT-only, and it expands recurrences during `Parse()`. Because of this we only compare it to VEVENT-only calendars without recurrence rules. golang-ical and emersion can serialize; that is not measured here. simple-ical is v1.0.0.
 
 ### What each parser returns
 
@@ -104,26 +104,26 @@ VEVENT-only calendars with no `RRULE`, `VTIMEZONE`, `VTODO`, `VALARM`, or `VJOUR
 #### Simple Event
 
 |           | SimpleIcal | Gocal | GolangIcal | Emersion |
-| --------- | ---------- | ----- | ---------- | -------- |
-| sec/op    | 2.172µ     | 4.611µ | 9.154µ    | 2.538µ   |
-| B/op      | 5.391Ki    | 7.028Ki | 8.062Ki  | 6.477Ki  |
-| allocs/op | 16         | 70    | 146        | 49       |
+| --------- | ---------- | ------ | ---------- | -------- |
+| sec/op    | 2.329µ     | 4.302µ | 8.823µ     | 2.401µ   |
+| B/op      | 5.641Ki    | 7.028Ki | 8.054Ki    | 6.477Ki  |
+| allocs/op | 17         | 70     | 146        | 49       |
 
 #### Rich Event
 
 |           | SimpleIcal | Gocal | GolangIcal | Emersion |
-| --------- | ---------- | ----- | ---------- | -------- |
-| sec/op    | 5.656µ     | 9.715µ | 23.02µ    | 7.744µ   |
-| B/op      | 7.008Ki    | 10.90Ki | 16.55Ki  | 12.31Ki  |
-| allocs/op | 50         | 165   | 354        | 140      |
+| --------- | ---------- | ------ | ---------- | -------- |
+| sec/op    | 6.030µ     | 9.064µ | 22.32µ     | 7.276µ   |
+| B/op      | 7.336Ki    | 10.90Ki | 16.52Ki    | 12.31Ki  |
+| allocs/op | 51         | 165    | 354        | 140      |
 
 #### Multiple Events
 
-|           | SimpleIcal | Gocal  | GolangIcal | Emersion |
+|           | SimpleIcal | Gocal | GolangIcal | Emersion |
 | --------- | ---------- | ------ | ---------- | -------- |
-| sec/op    | 8.352µ     | 15.61µ | 37.76µ     | 11.99µ   |
-| B/op      | 9.438Ki    | 15.48Ki | 24.71Ki   | 17.82Ki  |
-| allocs/op | 81         | 272    | 591        | 211      |
+| sec/op    | 9.078µ     | 14.60µ | 36.57µ     | 11.15µ   |
+| B/op      | 10.09Ki    | 15.48Ki | 24.70Ki    | 17.82Ki  |
+| allocs/op | 82         | 272    | 591        | 211      |
 
 ### Calendar parse
 
@@ -133,22 +133,22 @@ Full calendar objects (timezones, `RRULE` stored but not expanded, todos, alarms
 
 |           | SimpleIcal | GolangIcal | Emersion |
 | --------- | ---------- | ---------- | -------- |
-| sec/op    | 7.155µ     | 29.65µ     | 9.500µ   |
-| B/op      | 7.867Ki    | 19.51Ki    | 14.48Ki  |
-| allocs/op | 63         | 467        | 180      |
+| sec/op    | 7.581µ     | 29.13µ     | 8.992µ   |
+| B/op      | 8.195Ki    | 19.49Ki    | 14.48Ki  |
+| allocs/op | 64         | 467        | 180      |
 
 #### Multiple Events
 
 |           | SimpleIcal | GolangIcal | Emersion |
 | --------- | ---------- | ---------- | -------- |
-| sec/op    | 10.17µ     | 44.87µ     | 13.99µ   |
-| B/op      | 10.63Ki    | 28.09Ki    | 20.19Ki  |
-| allocs/op | 97         | 714        | 255      |
+| sec/op    | 10.97µ     | 44.77µ     | 13.06µ   |
+| B/op      | 11.29Ki    | 28.04Ki    | 20.19Ki  |
+| allocs/op | 98         | 714        | 255      |
 
 #### Complex Calendar
 
 |           | SimpleIcal | GolangIcal | Emersion |
 | --------- | ---------- | ---------- | -------- |
-| sec/op    | 12.67µ     | 60.04µ     | 17.14µ   |
-| B/op      | 11.93Ki    | 33.41Ki    | 23.30Ki  |
-| allocs/op | 118        | 967        | 338      |
+| sec/op    | 13.79µ     | 59.11µ     | 16.05µ   |
+| B/op      | 12.92Ki    | 33.42Ki    | 23.30Ki  |
+| allocs/op | 120        | 967        | 338      |
