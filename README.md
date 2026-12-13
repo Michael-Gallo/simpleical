@@ -77,7 +77,7 @@ It leaves out properties it cannot parse, keeps components that break a rule (su
 
 These numbers measure each library’s public parse entrypoint on the same ICS bytes.
 
-**This is not the same amount of work.** simple-ical parses into typed fields (`Event.Summary`, `DateTime`, `rrule.RRule`, and so on) and checks RFC 5545 rules (required properties, duplicates, DTEND vs DURATION, TZID references, enums). [golang-ical](https://github.com/arran4/golang-ical/releases/tag/v0.3.6) and [emersion/go-ical](https://pkg.go.dev/github.com/emersion/go-ical@v0.0.0-20250609112844-439c63cef608) do not map properties into typed fields and they do not validate the calendar.
+**This is not the same amount of work.** simple-ical parses into typed fields (`Event.Summary`, `DateTime`, `rrule.RRule`, and so on) and checks RFC 5545 rules (required properties, duplicates, DTEND vs DURATION, TZID references, enums). [golang-ical](https://github.com/arran4/golang-ical/releases/tag/v0.4.0) and [emersion/go-ical](https://pkg.go.dev/github.com/emersion/go-ical@v0.0.0-20261112170022-46c5b53a1723) do not map properties into typed fields and they do not validate the calendar.
 
 [gocal v0.9.1](https://github.com/apognu/gocal/releases/tag/v0.9.1) is in many ways a different product: VEVENT-only, and it expands recurrences during `Parse()`. Because of this we only compare it to VEVENT-only calendars without recurrence rules. golang-ical and emersion can serialize; that is not measured here. simple-ical is v1.0.1.
 
