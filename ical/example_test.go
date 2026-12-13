@@ -1,7 +1,9 @@
 package ical_test
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -109,4 +111,78 @@ func ExampleReadSingle_file() {
 	// Output:
 	// -//Event//Event Calendar//EN
 	// GREGORIAN
+}
+
+// ExampleParseError demonstrates finding out which part of the input is invalid.
+func ExampleParseError() {
+	file, err := os.Open("../test/test_data/parse_errors/invalid_text_escape_folded.ical")
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	_, err = ical.Read(file)
+	var parseErr *ical.ParseError
+	if errors.As(err, &parseErr) {
+		fmt.Println(parseErr.Line)
+		fmt.Println(parseErr.Component)
+		fmt.Println(parseErr.Property)
+		fmt.Println(parseErr.Err)
+	}
+	// Output:
+	// 10
+	// VEVENT
+	// SUMMARY
+	// invalid TEXT escape sequence
+}
+
+func ExampleParseError_Error() {
+	file, err := os.Open("../test/test_data/parse_errors/invalid_text_escape_folded.ical")
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	_, err = ical.Read(file)
+	fmt.Println(err)
+	// Output:
+	// line 10: VEVENT SUMMARY: invalid TEXT escape sequence
+}
+
+func ExampleParseError_Unwrap() {
+	err := &ical.ParseError{Line: 12, Component: "VEVENT", Property: "SUMMARY", Err: errors.ErrUnsupported}
+
+	fmt.Println(err.Unwrap())
+	fmt.Println(errors.Is(err, errors.ErrUnsupported))
+	// Output:
+	// unsupported operation
+	// true
+}
+
+func ExampleReadLenient() {
+	// DTSTAMP is invalid on both events, so Read would reject the file.
+	file, err := os.Open("../test/test_data/lenient/invalid_holiday_feed.ical")
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	calendars, problems, err := ical.ReadLenient(io.LimitReader(file, 10<<20))
+	if err != nil {
+		panic(err)
+	}
+
+	for _, event := range calendars[0].Events {
+		fmt.Println(event.Summary.Value)
+	}
+	for _, problem := range problems {
+		fmt.Println(problem.Line, problem.Component)
+	}
+	// Output:
+	// New Year’s Day
+	// Independence Day
+	// 9 VEVENT
+	// 19 VEVENT
+	// 8 VEVENT
+	// 18 VEVENT
 }
