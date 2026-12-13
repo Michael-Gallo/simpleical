@@ -125,6 +125,7 @@ type parser struct {
 	scanner    bufio.Scanner // not a pointer, so it can live on the stack
 	pending    string
 	hasPending bool
+	params     map[string]string // scratch space shared across lines and calendars
 
 	physicalLines int // physical lines read so far
 	line          int // physical line the current logical line starts on
@@ -227,7 +228,7 @@ func (p *parser) read() ([]*model.Calendar, error) {
 // readCalendars parses every VCALENDAR the scanner yields. It does not check
 // scanner.Err, so its result only stands if the caller finds that nil.
 func (p *parser) readCalendars() ([]*model.Calendar, error) {
-	reusableParams := make(map[string]string, 2)
+	p.params = make(map[string]string, 2)
 	var calendars []*model.Calendar
 
 	for first := true; ; first = false {
@@ -258,7 +259,7 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 			p.secondCalendarLine = p.line
 		}
 
-		calendar, err := p.parseOneCalendar(reusableParams)
+		calendar, err := p.parseOneCalendar()
 		if err != nil {
 			return calendars, err
 		}
@@ -272,9 +273,20 @@ func (p *parser) readCalendars() ([]*model.Calendar, error) {
 	return calendars, nil
 }
 
+// resetParams reuses small maps. clear keeps the backing tables, which
+// maps.Clone would then copy for every subsequent extension with parameters.
+// Eight entries fit in a single Go map group.
+func (p *parser) resetParams() {
+	if len(p.params) > 8 {
+		p.params = make(map[string]string)
+		return
+	}
+	clear(p.params)
+}
+
 // parseOneCalendar parses a single VCALENDAR body, starting just after its
 // BEGIN:VCALENDAR line, and returns as soon as END:VCALENDAR is validated.
-func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Calendar, error) {
+func (p *parser) parseOneCalendar() (*model.Calendar, error) {
 	p.calendarLine = p.line
 	p.begins = p.begins[:0]
 	p.beginLines = nil
@@ -295,9 +307,9 @@ func (p *parser) parseOneCalendar(reusableParams map[string]string) (*model.Cale
 			return nil, &ParseError{Line: p.line, Err: icalerr.ErrInvalidCalendarEmptyLine}
 		}
 
-		clear(reusableParams)
+		p.resetParams()
 
-		propertyName, params, value, err := parseIcalLineWithReusableMap(line, reusableParams)
+		propertyName, params, value, err := parseIcalLineWithReusableMap(line, p.params)
 		if err != nil {
 			if err := p.dropLine(currentState, contentLineName(line), err); err != nil {
 				return nil, err

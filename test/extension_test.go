@@ -12,6 +12,8 @@ import (
 )
 
 var (
+	//go:embed test_data/calendar/valid_many_extension_params.ical
+	testManyExtensionParamsInput string
 	//go:embed test_data/calendar/valid_calendar_with_extensions.ical
 	testCalendarWithExtensionsInput string
 	//go:embed test_data/timezones/valid_timezone_with_extensions.ical
@@ -118,4 +120,18 @@ func TestCaseInsensitiveBeginVCalendar(t *testing.T) {
 	assert.Equal(t, "-//Test//EN", calendar.ProdID)
 	require.Len(t, calendar.Events, 1)
 	assert.Equal(t, "min@example.com", calendar.Events[0].UID)
+}
+
+func TestExtensionParamsAcrossCalendars(t *testing.T) {
+	calendars, err := ical.Read(strings.NewReader(testManyExtensionParamsInput))
+	require.NoError(t, err)
+	require.Len(t, calendars, 2)
+	require.Len(t, calendars[0].XProp, 2)
+	large := calendars[0].XProp[0].Params
+	require.Len(t, large, 9)
+	assert.Equal(t, "1", large["X-A"])
+	assert.Equal(t, "9", large["X-I"])
+	assert.Equal(t, map[string]string{"X-A": "second"}, calendars[0].XProp[1].Params)
+	require.Len(t, calendars[1].XProp, 1)
+	assert.Equal(t, map[string]string{"X-A": "third"}, calendars[1].XProp[0].Params)
 }

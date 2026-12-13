@@ -35,3 +35,20 @@ func TestAppendExtensionProperty(t *testing.T) {
 	assert.Equal(t, "one", xProp[1].Value)
 	assert.Equal(t, "two", xProp[2].Value)
 }
+
+func TestResetParamsBoundsReuse(t *testing.T) {
+	scratch := map[string]string{"LANGUAGE": "en"}
+	p := parser{params: scratch}
+	p.resetParams()
+	require.Empty(t, p.params)
+	p.params["X-A"] = "1"
+	assert.Equal(t, "1", scratch["X-A"], "reuse the small map")
+
+	for _, name := range []string{"X-B", "X-C", "X-D", "X-E", "X-F", "X-G", "X-H", "X-I"} {
+		p.params[name] = "2"
+	}
+	p.resetParams()
+	require.Empty(t, p.params)
+	p.params["X-A"] = "3"
+	assert.NotEqual(t, "3", scratch["X-A"], "discard the large map before cloning more properties")
+}
