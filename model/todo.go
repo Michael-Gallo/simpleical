@@ -5,8 +5,6 @@
 package model
 
 import (
-	"time"
-
 	"github.com/michael-gallo/simpleical/rrule"
 )
 
@@ -70,7 +68,7 @@ type Todo struct {
 	// Specifies a positive duration of time.
 	// Either DUE or DURATION may be specified in a VTODO, but not both.
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.6
-	Duration time.Duration
+	Duration Duration
 
 	// OPTIONAL, MUST NOT occur more than once
 	// Geo specifies the latitude and longitude of the activity specified by a calendar component.

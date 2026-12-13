@@ -1,12 +1,11 @@
 package ical
 
 import (
-	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 
-	"github.com/michael-gallo/simpleical/icaldur"
+	"github.com/michael-gallo/simpleical/internal/icaldur"
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
 	"github.com/michael-gallo/simpleical/rrule"
@@ -95,9 +94,6 @@ func parseTimeZonePropertySubComponent(propertyName string, value string, params
 func parseTimezoneLocalTime(value, propertyName string) (model.DateTime, error) {
 	temporal, err := icaldur.ParseTemporalDateTime(value)
 	if err != nil {
-		if errors.Is(err, icaldur.ErrLocalTimeRequired) {
-			return model.DateTime{}, icalerr.ErrTimezoneLocalTimeRequired
-		}
 		return model.DateTime{}, fmt.Errorf("%w: %s property %s in iCal: %w", icalerr.ErrParseErrorInComponent, timezoneLocation, propertyName, err)
 	}
 	if temporal.Form == icaldur.FormUTC {

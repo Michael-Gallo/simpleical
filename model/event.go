@@ -5,8 +5,6 @@
 package model
 
 import (
-	"time"
-
 	"github.com/michael-gallo/simpleical/rrule"
 )
 
@@ -130,7 +128,7 @@ type Event struct {
 	// The event's duration.
 	// Can not be specified if an End time is specified.
 	// See the Duration specification for more information: https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.6.
-	Duration time.Duration
+	Duration Duration
 
 	// OPTIONAL, MAY occur more than once.
 	// Provides the capability to associate a document object with a calendar component.

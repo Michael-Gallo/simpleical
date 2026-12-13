@@ -3,7 +3,6 @@ package ical
 import (
 	"fmt"
 	"net/url"
-	"time"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -22,7 +21,7 @@ func parseEventProperty(propertyName string, value string, params map[string]str
 
 	// End and Duration are mutually exclusive
 	case model.PropDTEnd:
-		if event.Duration != 0 {
+		if !event.Duration.IsZero() {
 			return icalerr.ErrInvalidDurationPropertyDtend
 		}
 		return setOnceTimePropertyWithParams(&event.End, value, params, propertyName, eventLocation)
@@ -188,9 +187,6 @@ func validateEvent(event *model.Event, method string) error {
 	}
 	if !event.Start.IsZero() && !event.End.IsZero() && event.Start.IsDate() != event.End.IsDate() {
 		return icalerr.ErrMismatchedDateValueTypes
-	}
-	if event.Duration != 0 && event.Start.IsDate() && event.Duration%(24*time.Hour) != 0 {
-		return icalerr.ErrDateDurationMustBeDayOrWeek
 	}
 	return validateUntil(event.RRule, event.Start.Form)
 }

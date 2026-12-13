@@ -4,10 +4,6 @@
 
 package model
 
-import (
-	"time"
-)
-
 // AlarmAction represents the possible values for a VALARM's ACTION field.
 // actionvalue also admits iana-token and x-name. Recognized values are stored
 // in canonical uppercase form. RFC 5545 requires applications to ignore alarms
@@ -36,7 +32,7 @@ const (
 // Related defaults to START when unset.
 // https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.6.3
 type Trigger struct {
-	Duration *time.Duration // set for DURATION form
+	Duration *Duration      // set for DURATION form
 	Absolute *DateTime      // set for DATE-TIME form
 	Related  TriggerRelated // RELATED param, default START
 }
@@ -65,7 +61,7 @@ type Alarm struct {
 	// Specifies a positive duration of time for repeating alarms.
 	// Must co-occur with Repeat (both present or both absent).
 	// https://datatracker.ietf.org/doc/html/rfc5545#section-3.8.6.5
-	Duration time.Duration
+	Duration Duration
 
 	// OPTIONAL, MUST NOT occur more than once (for DISPLAY and EMAIL actions)
 	// Provides a more complete description of the alarm than that provided by the SUMMARY property.

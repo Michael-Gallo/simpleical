@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestParseIcalTime(t *testing.T) {
+func TestParseTemporalDateTime(t *testing.T) {
 	tests := []struct {
 		name        string
 		input       string
@@ -84,13 +84,13 @@ func TestParseIcalTime(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := ParseIcalTime(test.input)
+			got, err := ParseTemporalDateTime(test.input)
 			if test.expectError {
 				require.Error(t, err, "expected error for input: %s", test.input)
 				return
 			}
 			require.NoError(t, err, "unexpected error for input: %s", test.input)
-			assert.Equal(t, test.want, got, "mismatch for input: %s", test.input)
+			assert.Equal(t, test.want, got.Time, "mismatch for input: %s", test.input)
 		})
 	}
 }
@@ -146,7 +146,7 @@ func TestParseIcalDate(t *testing.T) {
 	}
 }
 
-func TestParseIcalTimeOrDate(t *testing.T) {
+func TestParseTemporal(t *testing.T) {
 	tests := []struct {
 		name        string
 		input       string
@@ -199,49 +199,13 @@ func TestParseIcalTimeOrDate(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := ParseIcalTimeOrDate(test.input, test.valueType)
+			got, err := ParseTemporal(test.input, test.valueType)
 			if test.expectError {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, test.want, got)
-		})
-	}
-}
-
-func TestParseIcalLocalTime(t *testing.T) {
-	tests := []struct {
-		name        string
-		input       string
-		want        time.Time
-		expectError error
-	}{
-		{
-			name:  "Valid local time",
-			input: "20240101T020000",
-			want:  time.Date(2024, 1, 1, 2, 0, 0, 0, time.UTC),
-		},
-		{
-			name:        "UTC designator rejected",
-			input:       "20240101T020000Z",
-			expectError: ErrLocalTimeRequired,
-		},
-		{
-			name:        "Invalid format",
-			input:       "invalid",
-			expectError: ErrInvalidTimeFormat,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			got, err := ParseIcalLocalTime(test.input)
-			if test.expectError != nil {
-				require.ErrorIs(t, err, test.expectError)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, test.want, got)
+			assert.Equal(t, test.want, got.Time)
 		})
 	}
 }
@@ -278,7 +242,7 @@ func TestParseUTCOffset(t *testing.T) {
 	}
 }
 
-func BenchmarkParseIcalTime(b *testing.B) {
+func BenchmarkParseTemporalDateTime(b *testing.B) {
 	times := []string{
 		"20250928T183000Z",
 		"20240101T000000Z",
@@ -287,7 +251,7 @@ func BenchmarkParseIcalTime(b *testing.B) {
 	}
 	for b.Loop() {
 		for _, t := range times {
-			_, err := ParseIcalTime(t)
+			_, err := ParseTemporalDateTime(t)
 			if err != nil {
 				b.Fatal(err)
 			}

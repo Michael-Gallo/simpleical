@@ -49,6 +49,29 @@ type componentCursor struct {
 	alarm       *model.Alarm
 	alarmParent parserState // stateEvent or stateTodo; valid while in stateAlarm
 	tzProp      *model.TimeZoneProperty
+	// durationHasTime is set when the open VEVENT or VTODO has a DURATION written with a
+	// time part. model.Duration cannot show that when the part is zero, as in P1DT0H.
+	durationHasTime bool
+}
+
+// noteDuration records whether a DURATION on the open VEVENT or VTODO has a time part.
+// A valid dur-value only contains 'T' as the time marker.
+func (c *componentCursor) noteDuration(propertyName, value string) {
+	if propertyName == model.PropDuration {
+		c.durationHasTime = strings.IndexByte(value, 'T') >= 0
+	}
+}
+
+// checkDateDuration enforces RFC 5545 3.8.2.5: with a DATE DTSTART, DURATION must be a
+// dur-day or dur-week, so it cannot have a time part, even a zero one. It also resets
+// the cursor for the next component.
+func (c *componentCursor) checkDateDuration(start model.DateTime) error {
+	hasTime := c.durationHasTime
+	c.durationHasTime = false
+	if hasTime && start.IsDate() {
+		return icalerr.ErrDateDurationMustBeDayOrWeek
+	}
+	return nil
 }
 
 // skipTracker tracks nested unknown x-comp / iana-comp blocks so they can be ignored.
@@ -239,11 +262,19 @@ func parsePropertyLine(propertyName string, value string, params map[string]stri
 	case stateAlarm:
 		return parseAlarmProperty(propertyName, value, params, cursor.alarm)
 	case stateEvent:
-		return parseEventProperty(propertyName, value, params, cursor.event)
+		if err := parseEventProperty(propertyName, value, params, cursor.event); err != nil {
+			return err
+		}
+		cursor.noteDuration(propertyName, value)
+		return nil
 	case stateTimezone:
 		return parseTimezoneProperty(propertyName, value, params, currentState, cursor.timeZone)
 	case stateTodo:
-		return parseTodoProperty(propertyName, value, params, cursor.todo)
+		if err := parseTodoProperty(propertyName, value, params, cursor.todo); err != nil {
+			return err
+		}
+		cursor.noteDuration(propertyName, value)
+		return nil
 	case stateJournal:
 		return parseJournalProperty(propertyName, value, params, cursor.journal)
 	case stateFreebusy:
@@ -379,7 +410,10 @@ func handleEndBlock(endLineValue string, currentState *parserState, _ *model.Cal
 		if *currentState != stateEvent || cursor.event == nil {
 			return fmt.Errorf("%w: END:VEVENT", icalerr.ErrUnexpectedEndBlock)
 		}
-		// Validation is deferred to validateCalendar so a late METHOD still applies.
+		if err := cursor.checkDateDuration(cursor.event.Start); err != nil {
+			return err
+		}
+		// Other validation is deferred to validateCalendar so a late METHOD still applies.
 		cursor.event = nil
 		*currentState = stateCalendar
 	case string(model.SectionTokenVCalendar):
@@ -433,6 +467,9 @@ func handleEndBlock(endLineValue string, currentState *parserState, _ *model.Cal
 			return fmt.Errorf("%w: END:VTODO", icalerr.ErrUnexpectedEndBlock)
 		}
 		if err := validateTodo(cursor.todo); err != nil {
+			return err
+		}
+		if err := cursor.checkDateDuration(cursor.todo.DTStart); err != nil {
 			return err
 		}
 		cursor.todo = nil

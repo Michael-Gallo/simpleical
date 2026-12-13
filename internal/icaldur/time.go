@@ -14,7 +14,6 @@ import (
 var (
 	ErrInvalidTimeFormat = errors.New("invalid iCal time format")
 	ErrInvalidTimeValue  = errors.New("invalid time value")
-	ErrLocalTimeRequired = errors.New("local time required; UTC designator Z is not allowed")
 	ErrInvalidUTCOffset  = errors.New("invalid UTC-OFFSET format")
 	ErrTZIDWithUTC       = errors.New("TZID must not be applied to DATE or UTC DATE-TIME values")
 )
@@ -88,18 +87,8 @@ func parseIcalDate(value string) (Temporal, error) {
 	return Temporal{Form: FormDate, Time: t}, nil
 }
 
-// ParseIcalTime parses an iCal DATE-TIME string into a Temporal.
-// Supports UTC (…Z) and floating (no Z) forms. Leap second 60 is accepted and
-// stored as 59 per RFC 5545 SHOULD guidance.
-func ParseIcalTime(value string) (time.Time, error) {
-	t, err := ParseTemporalDateTime(value)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return t.Time, nil
-}
-
 // ParseTemporalDateTime parses a DATE-TIME value, distinguishing UTC vs floating.
+// Leap second 60 is accepted and stored as 59 per RFC 5545 SHOULD guidance.
 func ParseTemporalDateTime(value string) (Temporal, error) {
 	length := len(value)
 	if length != 15 && length != 16 {
@@ -158,33 +147,12 @@ func ParseTemporalDateTime(value string) (Temporal, error) {
 	return Temporal{Form: form, Time: t}, nil
 }
 
-// ParseIcalTimeOrDate parses a DATE-TIME value, or a DATE value when valueType is "DATE".
-func ParseIcalTimeOrDate(value, valueType string) (time.Time, error) {
-	t, err := ParseTemporal(value, valueType)
-	if err != nil {
-		return time.Time{}, err
-	}
-	return t.Time, nil
-}
-
 // ParseTemporal parses a DATE or DATE-TIME value.
 func ParseTemporal(value, valueType string) (Temporal, error) {
 	if strings.EqualFold(valueType, valueTypeDate) {
 		return parseIcalDate(value)
 	}
 	return ParseTemporalDateTime(value)
-}
-
-// ParseIcalLocalTime parses an iCal datetime that must be local wall time (no Z).
-func ParseIcalLocalTime(value string) (time.Time, error) {
-	t, err := ParseTemporalDateTime(value)
-	if err != nil {
-		return time.Time{}, err
-	}
-	if t.Form == FormUTC {
-		return time.Time{}, ErrLocalTimeRequired
-	}
-	return t.Time, nil
 }
 
 // ParseUTCOffset parses a UTC-OFFSET value: [+/-]HHMM[SS].
