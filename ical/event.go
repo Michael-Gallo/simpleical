@@ -186,8 +186,8 @@ func validateEvent(event *model.Event, method string) error {
 	if method == "" && event.Start.IsZero() {
 		return icalerr.ErrMissingEventDTStartProperty
 	}
-	if !event.Start.IsZero() && !event.End.IsZero() && event.Start.IsDate() != event.End.IsDate() {
-		return icalerr.ErrMismatchedDateValueTypes
+	if err := validateStartEnd(event.Start, event.End); err != nil {
+		return err
 	}
 	return validateUntil(event.RRule, event.Start.Form)
 }
