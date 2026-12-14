@@ -75,6 +75,8 @@ It leaves out properties it cannot parse, keeps components that break a rule (su
 
 ## Performance
 
+![Complex Calendar benchmark comparison: simpleical v1.0.1 vs emersion/go-ical and golang-ical](benchmarks/complex_calendar_benchmark.png)
+
 These numbers measure each library’s public parse entrypoint on the same ICS bytes.
 
 **This is not the same amount of work.** simple-ical parses into typed fields (`Event.Summary`, `DateTime`, `rrule.RRule`, and so on) and checks RFC 5545 rules (required properties, duplicates, DTEND vs DURATION, TZID references, enums). [golang-ical](https://github.com/arran4/golang-ical/releases/tag/v0.4.0) and [emersion/go-ical](https://pkg.go.dev/github.com/emersion/go-ical@v0.0.0-20261112170022-46c5b53a1723) do not map properties into typed fields and they do not validate the calendar.
