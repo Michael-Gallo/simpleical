@@ -8,8 +8,9 @@ import (
 )
 
 // validateStartEnd checks DTEND or DUE against DTSTART (RFC 5545 3.8.2.2,
-// 3.8.2.3). It does nothing unless both are present. Times in different zones
-// need the calendar's VTIMEZONEs, so validateCalendarEndOrder orders those.
+// 3.8.2.3). It does nothing unless both are present. Times in different zones,
+// or out of clock order in one zone, need the calendar's VTIMEZONEs, so
+// validateCalendarEndOrder orders those.
 func validateStartEnd(start, end model.DateTime) error {
 	if start.IsZero() || end.IsZero() {
 		return nil
@@ -21,7 +22,10 @@ func validateStartEnd(start, end model.DateTime) error {
 	if (start.Form == model.DateTimeFormFloating) != (end.Form == model.DateTimeFormFloating) {
 		return icalerr.ErrMismatchedFloatingTime
 	}
-	if start.Form == end.Form && start.TZID == end.TZID && !end.Time.After(start.Time) {
+	if start.Form != end.Form || start.TZID != end.TZID || end.Time.After(start.Time) {
+		return nil
+	}
+	if start.Form != model.DateTimeFormLocalTZ || end.Time.Equal(start.Time) {
 		return icalerr.ErrEndBeforeStart
 	}
 	return nil
@@ -108,21 +112,26 @@ func instantRange(dt model.DateTime, ranges map[string]offsetRange) (earliest, l
 // start is certainly not later than it. Where the possible instants overlap,
 // the order depends on daylight saving rules and is not checked.
 func endNotLaterAcrossZones(start, end model.DateTime, ranges map[string]offsetRange) bool {
-	if start.Form == end.Form && start.TZID == end.TZID {
-		return false // ordered by validateStartEnd
-	}
 	startEarliest, _, startOK := instantRange(start, ranges)
 	_, endLatest, endOK := instantRange(end, ranges)
 	return startOK && endOK && !endLatest.After(startEarliest)
 }
 
 // validateCalendarEndOrder checks that DTEND and DUE are later than DTSTART
-// when the two are in different zones (RFC 5545 3.8.2.2, 3.8.2.3), using the
-// offsets of the calendar's VTIMEZONEs.
+// when either has a TZID (RFC 5545 3.8.2.2, 3.8.2.3), using the calendar's
+// VTIMEZONEs. validateStartEnd has already compared the other forms.
 func validateCalendarEndOrder(calendar *model.Calendar, report componentErrorFunc) error {
 	var ranges map[string]offsetRange // built only if there is a pair to check
+	order := newLocalOrder(calendar.TimeZones)
 	check := func(state parserState, index int, start, end *model.DateTime) error {
-		if start.IsZero() || end.IsZero() || (start.Form == end.Form && start.TZID == end.TZID) {
+		if start.IsZero() || end.IsZero() {
+			return nil
+		}
+		if start.Form == end.Form && start.TZID == end.TZID {
+			// validateStartEnd has already reported equal times.
+			if start.Form == model.DateTimeFormLocalTZ && order.elapsed(start, end) <= 0 && !end.Time.Equal(start.Time) {
+				return report(state, index, icalerr.ErrEndBeforeStart)
+			}
 			return nil
 		}
 		if ranges == nil {
