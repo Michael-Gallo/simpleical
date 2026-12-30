@@ -512,7 +512,8 @@ func parseIntList(value string, minVal, maxVal, maxDigits int, allowSign bool, o
 	if value == "" {
 		return nil, strconv.ErrSyntax
 	}
-	parsed := make([]int, 0, strings.Count(value, ",")+1)
+	// A value takes at least one byte, so a malformed list of commas cannot reserve more.
+	parsed := make([]int, 0, min(strings.Count(value, ",")+1, (len(value)+1)/2))
 	i := 0
 	for {
 		neg := false
@@ -554,7 +555,8 @@ func parseIntList(value string, minVal, maxVal, maxDigits int, allowSign bool, o
 
 // parseByDayList parses a comma-separated BYDAY list without allocating a []string.
 func parseByDayList(value string) ([]ByDay, error) {
-	byDay := make([]ByDay, 0, strings.Count(value, ",")+1)
+	// A value takes at least two bytes, so a malformed list of commas cannot reserve more.
+	byDay := make([]ByDay, 0, min(strings.Count(value, ",")+1, (len(value)+1)/3))
 	rest := value
 	for {
 		part, after, more := strings.Cut(rest, ",")

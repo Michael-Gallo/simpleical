@@ -1,6 +1,10 @@
 package ical
 
 import (
+	"bytes"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,10 +17,10 @@ import (
 func TestDateValueAllowed(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"DTSTART", "DTEND", "DUE", "RECURRENCE-ID", "EXDATE", "RDATE"} {
-		assert.True(t, dateValueAllowed(name), name)
+		assert.True(t, dateValueAllowedID(lookupPropIDBytes([]byte(name))), name)
 	}
 	for _, name := range []string{"DTSTAMP", "CREATED", "LAST-MODIFIED", "COMPLETED"} {
-		assert.False(t, dateValueAllowed(name), name)
+		assert.False(t, dateValueAllowedID(lookupPropIDBytes([]byte(name))), name)
 	}
 }
 
@@ -50,6 +54,71 @@ func TestAppendCommaSeparatedTimePropertyWithParams(t *testing.T) {
 		model.NewUTCDateTime(time.Date(1996, 4, 3, 1, 0, 0, 0, time.UTC)),
 		model.NewUTCDateTime(time.Date(1996, 4, 4, 1, 0, 0, 0, time.UTC)),
 	}, dates)
+}
+
+// TestAppendRDateBytesPointers checks lists of the shortest valid values, which leave
+// no slack in the bound on the number of values, and that every pointer holds its own
+// value after later lines have grown the field.
+func TestAppendRDateBytesPointers(t *testing.T) {
+	t.Parallel()
+	const perLine = 28
+	tests := []struct {
+		name   string
+		params paramList
+		format string
+		start  func(date model.RecurrenceDate) time.Time
+	}{
+		{
+			name:   "date",
+			params: paramList{{key: model.ParamValue, val: "DATE"}},
+			format: "2024%02d%02d",
+			start:  func(date model.RecurrenceDate) time.Time { return date.DateTime.Time },
+		},
+		{
+			name:   "period",
+			params: paramList{{key: model.ParamValue, val: "PERIOD"}},
+			format: "2024%02d%02dT000000/P1D",
+			start:  func(date model.RecurrenceDate) time.Time { return date.Period.Start.Time },
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var dates []model.RecurrenceDate
+			for month := 1; month <= 12; month++ {
+				values := make([]string, perLine)
+				for i := range values {
+					values[i] = fmt.Sprintf(tc.format, month, i+1)
+				}
+				line := strings.Join(values, ",")
+				earlier := slices.Clone(dates)
+				require.Error(t, appendRDateBytes(&dates, []byte(line+",x"), tc.params, "RDATE", "Event", nil))
+				require.Equal(t, earlier, dates, "a malformed line must not change the field")
+				require.NoError(t, appendRDateBytes(&dates, []byte(line), tc.params, "RDATE", "Event", nil))
+			}
+			require.Len(t, dates, 12*perLine)
+			for i, date := range dates {
+				want := time.Date(2024, time.Month(i/perLine+1), i%perLine+1, 0, 0, 0, 0, time.UTC)
+				require.Equal(t, want, tc.start(date))
+			}
+		})
+	}
+}
+
+func TestMaxListLen(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{
+		"19970101",
+		"19970101T000000",
+		"19970101T000000/P1D",
+	} {
+		for _, count := range []int{1, 2, 1000} {
+			list := strings.Repeat(value+",", count-1) + value
+			assert.Equal(t, count, maxListLen([]byte(list), len(value)), "%d of %s", count, value)
+		}
+	}
+	assert.Equal(t, 111, maxListLen(bytes.Repeat([]byte{','}, 1000), minDateLen), "commas alone are bounded by length")
+	assert.Zero(t, maxListLen([]byte("x"), minDateLen), "too short for any value")
 }
 
 func TestParseRecurrenceIDRange(t *testing.T) {

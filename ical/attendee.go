@@ -103,7 +103,8 @@ func parseCalAddressBytes(value []byte) (*url.URL, error) {
 // RFC 5545 (3.2.11, 3.2.5, 3.2.4) allows only DQUOTE-quoted addresses separated by
 // commas, so the value must still have its quotes; parseContentLine keeps them.
 func parseCalAddressList(propValue string) ([]*url.URL, error) {
-	addresses := make([]*url.URL, 0, strings.Count(propValue, ",")+1)
+	// An address takes at least its two quotes, so a malformed list of commas cannot reserve more.
+	addresses := make([]*url.URL, 0, min(strings.Count(propValue, ",")+1, (len(propValue)+1)/3))
 	rest := propValue
 	for {
 		part, after, more := cutUnquotedComma(rest)

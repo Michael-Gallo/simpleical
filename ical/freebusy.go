@@ -2,7 +2,6 @@ package ical
 
 import (
 	"bytes"
-	"slices"
 
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 	"github.com/michael-gallo/simpleical/model"
@@ -50,7 +49,7 @@ func (p *parser) parseFreeBusyProperty(id propID, propertyName string, value []b
 			}
 			fbType = parsed
 		}
-		periods := slices.Grow(freeBusy.FreeBusy, bytes.Count(value, []byte{','})+1) // set only once every value is valid
+		periods := growForList(&freeBusy.FreeBusy, maxListLen(value, minPeriodLen)) // set only once every value is valid
 		rest := value
 		for {
 			part, after, more := bytes.Cut(rest, []byte{','})
