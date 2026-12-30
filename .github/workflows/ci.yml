@@ -47,6 +47,10 @@ jobs:
       - name: Run tests
         run: go test -race ./...
 
+      # Allocation tests have a !race build tag, so the step above skips them.
+      - name: Run tests without the race detector
+        run: go test ./...
+
       - name: Fuzz (smoke)
         run: |
           go test -run='^$' -fuzz='^FuzzRead$' -fuzztime=30s ./test

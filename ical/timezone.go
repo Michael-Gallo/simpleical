@@ -3,7 +3,6 @@ package ical
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/michael-gallo/simpleical/internal/icaldur"
@@ -93,7 +92,7 @@ func parseTimeZonePropertySubComponent(id propID, propertyName string, value []b
 	case propComment:
 		return appendTextBytes(&tzProp.Comment, value, params)
 	case propRDate:
-		dates := slices.Grow(tzProp.Rdate, bytes.Count(value, []byte{','})+1) // set only once every value is valid
+		dates := growForList(&tzProp.Rdate, maxListLen(value, minDateTimeLen)) // set only once every value is valid
 		rest := value
 		for {
 			part, after, more := bytes.Cut(rest, []byte{','})

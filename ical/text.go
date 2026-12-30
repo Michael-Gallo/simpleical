@@ -12,44 +12,6 @@ import (
 	"github.com/michael-gallo/simpleical/internal/icalerr"
 )
 
-// unescapeText decodes RFC 5545 TEXT escapes: \\ \; \, \n \N.
-// https://datatracker.ietf.org/doc/html/rfc5545#section-3.3.11
-func unescapeText(s string) (string, error) {
-	first := strings.IndexByte(s, '\\')
-	if first < 0 {
-		return s, nil
-	}
-	var b strings.Builder
-	b.Grow(len(s))
-	start := 0
-	for idx := first; ; {
-		if idx > start {
-			b.WriteString(s[start:idx])
-		}
-		esc := idx + 1
-		if esc >= len(s) {
-			return "", icalerr.ErrInvalidTextEscape
-		}
-		switch s[esc] {
-		case '\\', ';', ',':
-			b.WriteByte(s[esc])
-		case 'n', 'N':
-			b.WriteByte('\n')
-		default:
-			return "", icalerr.ErrInvalidTextEscape
-		}
-		start = esc + 1
-		rel := strings.IndexByte(s[start:], '\\')
-		if rel < 0 {
-			if start < len(s) {
-				b.WriteString(s[start:])
-			}
-			return b.String(), nil
-		}
-		idx = start + rel
-	}
-}
-
 // unescapeTextBytes decodes RFC 5545 TEXT escapes directly from bytes, allocating
 // only once for the resulting string.
 func unescapeTextBytes(raw []byte) (string, error) {
@@ -89,8 +51,7 @@ func unescapeTextBytes(raw []byte) (string, error) {
 }
 
 // appendTextListBytes splits an RFC 5545 comma-separated TEXT list directly into
-// *field. When no backslash escapes exist (the common case), the entire list shares
-// one backing string allocation and one slice growth.
+// *field. The entire list shares one backing string allocation and one slice growth.
 func appendTextListBytes(field *[]string, raw []byte) error {
 	if len(raw) == 0 {
 		return nil
@@ -110,22 +71,23 @@ func appendTextListBytes(field *[]string, raw []byte) error {
 		}
 	}
 
-	// Slow path: decode escapes while splitting on unescaped commas.
+	// Slow path: decode escapes while splitting on unescaped commas. All entries share
+	// one buffer: decoding never lengthens the text, so b never reallocates.
 	// Build into a local slice header so *field stays unchanged if an escape is invalid.
-	dst := slices.Grow(*field, bytes.Count(raw, []byte{','})+1)
+	dst := growForList(field, maxListLen(raw, 0))
 	var b strings.Builder
-	segStart := 0
-	hasEscape := false
+	b.Grow(len(raw))
+	entryStart := 0 // in b
+	runStart := 0   // in raw, first byte not yet copied to b
 	for i := 0; i < len(raw); i++ {
-		if raw[i] == '\\' {
-			if !hasEscape {
-				b.Reset()
-				b.Grow(len(raw) - segStart)
-				if i > segStart {
-					b.Write(raw[segStart:i])
-				}
-				hasEscape = true
-			}
+		switch raw[i] {
+		case ',':
+			b.Write(raw[runStart:i])
+			runStart = i + 1
+			dst = append(dst, b.String()[entryStart:])
+			entryStart = b.Len()
+		case '\\':
+			b.Write(raw[runStart:i])
 			i++
 			if i >= len(raw) {
 				return icalerr.ErrInvalidTextEscape
@@ -138,40 +100,10 @@ func appendTextListBytes(field *[]string, raw []byte) error {
 			default:
 				return icalerr.ErrInvalidTextEscape
 			}
-			continue
-		}
-		if raw[i] == ',' {
-			if hasEscape {
-				dst = append(dst, b.String())
-				hasEscape = false
-			} else {
-				dst = append(dst, string(raw[segStart:i]))
-			}
-			segStart = i + 1
-			continue
-		}
-		if hasEscape {
-			b.WriteByte(raw[i])
+			runStart = i + 1
 		}
 	}
-	if hasEscape {
-		dst = append(dst, b.String())
-	} else {
-		dst = append(dst, string(raw[segStart:]))
-	}
-	*field = dst
+	b.Write(raw[runStart:])
+	*field = append(dst, b.String()[entryStart:])
 	return nil
-}
-
-// splitUnescapedComma splits a TEXT list on unescaped commas and decodes
-// RFC 5545 TEXT escapes in the same pass. An escaped comma (\,) is data.
-func splitUnescapedComma(s string) ([]string, error) {
-	if s == "" {
-		return nil, nil
-	}
-	var parts []string
-	if err := appendTextListBytes(&parts, []byte(s)); err != nil {
-		return nil, err
-	}
-	return parts, nil
 }

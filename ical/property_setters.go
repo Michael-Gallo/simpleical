@@ -189,21 +189,6 @@ func dateValueAllowedID(id propID) bool {
 	}
 }
 
-// dateValueAllowed reports whether propertyName may carry VALUE=DATE.
-func dateValueAllowed(propertyName string) bool {
-	switch propertyName {
-	case model.PropDTStart,
-		model.PropDTEnd,
-		model.PropDue,
-		model.PropRecurrenceID,
-		model.PropExDate,
-		model.PropRDate:
-		return true
-	default:
-		return false
-	}
-}
-
 // parseDateTimeBytes accepts DATE only where the property explicitly permits it.
 // When params is empty (the common case), it bypasses parameter lookups completely.
 func parseDateTimeBytes(value []byte, params paramList, id propID, propertyName string, sawLocalTZ *bool) (model.DateTime, error) {
@@ -314,11 +299,36 @@ func setOncePositiveDurationBytes(field *model.Duration, value []byte, propertyN
 	return setOnceProperty(field, duration, propertyName, componentType)
 }
 
+// Shortest valid length of one value in a comma-separated list.
+const (
+	minDateLen     = len("19970101")
+	minDateTimeLen = len("19970101T000000")
+	minPeriodLen   = len("19970101T000000/P1D")
+)
+
+// maxListLen returns the most comma-separated values that raw can hold if each takes
+// at least minLen bytes. It is the exact count for every valid list, and keeps a
+// malformed one from reserving memory for values that cannot be there.
+func maxListLen(raw []byte, minLen int) int {
+	return min(bytes.Count(raw, []byte{','})+1, (len(raw)+1)/(minLen+1))
+}
+
+// growForList returns *field with room for n more values. The caller must store the
+// extended slice in *field only once every value is valid.
+func growForList[T any](field *[]T, n int) []T {
+	grown := slices.Grow(*field, n)
+	if *field != nil {
+		// Keep the room even if the list turns out to be invalid, so that repeated malformed
+		// lines in a lenient parse do not each copy the existing values.
+		*field = grown
+	}
+	return grown
+}
+
 // appendCommaSeparatedTimeBytes appends each comma-separated EXDATE value,
 // pre-growing the destination slice to avoid geometric reallocations.
 func appendCommaSeparatedTimeBytes(field *[]model.DateTime, value []byte, params paramList, propertyName, componentType string, sawLocalTZ *bool) error {
-	count := bytes.Count(value, []byte{','}) + 1
-	times := slices.Grow(*field, count) // set *field only once every value is valid
+	times := growForList(field, maxListLen(value, minDateLen))
 	rest := value
 	for {
 		part, after, more := bytes.Cut(rest, []byte{','})
@@ -410,40 +420,47 @@ func appendRelatedToBytes(field *[]model.RelatedToValue, value []byte, params pa
 
 // appendRDateBytes appends RDATE DATE/DATE-TIME or PERIOD values to field,
 // batch-allocating the pointed-to DateTime/Period backing slice for the whole line.
+// maxListLen covers every valid value, so backing never grows and splits that batch.
 func appendRDateBytes(field *[]model.RecurrenceDate, value []byte, params paramList, propertyName, componentType string, sawLocalTZ *bool) error {
-	count := bytes.Count(value, []byte{','}) + 1
-	dates := slices.Grow(*field, count) // set *field only once every value is valid
 	valParam := params.value(model.ParamValue)
 	if valParam == valueTypePeriod || strings.EqualFold(valParam, valueTypePeriod) {
-		backing := make([]model.Period, count)
+		count := maxListLen(value, minPeriodLen)
+		dates := growForList(field, count)
+		backing := make([]model.Period, 0, count)
 		rest := value
-		for k := range count {
-			part, after, _ := bytes.Cut(rest, []byte{','})
+		for {
+			part, after, more := bytes.Cut(rest, []byte{','})
 			period, err := parsePeriodBytes(part, params, propertyName, sawLocalTZ)
 			if err != nil {
 				return errParseComponent(componentType, propertyName, err)
 			}
-			backing[k] = period
-			dates = append(dates, model.RecurrenceDate{Period: &backing[k]})
+			backing = append(backing, period)
+			dates = append(dates, model.RecurrenceDate{Period: &backing[len(backing)-1]})
+			if !more {
+				*field = dates
+				return nil
+			}
 			rest = after
 		}
-		*field = dates
-		return nil
 	}
-	backing := make([]model.DateTime, count)
+	count := maxListLen(value, minDateLen)
+	dates := growForList(field, count)
+	backing := make([]model.DateTime, 0, count)
 	rest := value
-	for k := range count {
-		part, after, _ := bytes.Cut(rest, []byte{','})
+	for {
+		part, after, more := bytes.Cut(rest, []byte{','})
 		dt, err := parseDateTimeBytes(part, params, propRDate, propertyName, sawLocalTZ)
 		if err != nil {
 			return errParseComponent(componentType, propertyName, err)
 		}
-		backing[k] = dt
-		dates = append(dates, model.RecurrenceDate{DateTime: &backing[k]})
+		backing = append(backing, dt)
+		dates = append(dates, model.RecurrenceDate{DateTime: &backing[len(backing)-1]})
+		if !more {
+			*field = dates
+			return nil
+		}
 		rest = after
 	}
-	*field = dates
-	return nil
 }
 
 // parsePeriodBytes parses a PERIOD value as start/end or start/duration from bytes.
