@@ -316,13 +316,13 @@ func errReadingData(err error) error {
 // ErrContentAfterEndBlock at the second calendar's BEGIN line if they are valid.
 func (p *parser) readSingle() (*model.Calendar, error) {
 	cal, err := p.readSingleCalendar()
-	if p.readErr != nil {
+	if p.maybeTruncated() {
 		return nil, errReadingData(p.readErr)
 	}
 	return cal, err
 }
 
-// readSingleCalendar implements readSingle without checking p.readErr.
+// readSingleCalendar implements readSingle without checking p.maybeTruncated.
 func (p *parser) readSingleCalendar() (*model.Calendar, error) {
 	line, ok := p.nextLogicalLine()
 	if !ok {
@@ -368,20 +368,21 @@ func (p *parser) readSingleCalendar() (*model.Calendar, error) {
 	return calendar, nil
 }
 
-// read parses the whole stream, giving an error from the reader precedence. With
-// an error it also returns the calendars completed before it.
+// read parses the whole stream. An error from the reader takes precedence over a
+// parse error on the line it may have cut off, but not over one on an earlier line.
+// With an error it also returns the calendars completed before it.
 func (p *parser) read() ([]*model.Calendar, error) {
 	calendars, err := p.readCalendars()
 	// When the reader fails mid-line, the buffer still yields the truncated line.
 	// The reader's error is the real cause of any parse error that line produces.
-	if p.readErr != nil {
+	if p.maybeTruncated() {
 		return calendars, errReadingData(p.readErr)
 	}
 	return calendars, err
 }
 
 // readCalendars parses every VCALENDAR the stream yields. It does not check
-// p.readErr, so its result only stands if the caller finds that nil.
+// p.maybeTruncated, so its result only stands if the caller finds that false.
 func (p *parser) readCalendars() ([]*model.Calendar, error) {
 	var calendars []*model.Calendar
 
@@ -590,9 +591,17 @@ func (p *parser) report(problem *ParseError) error {
 	return nil
 }
 
+// maybeTruncated reports whether the reader failed right after the current line. That
+// line may then be incomplete, even if it has a line ending, because a folded
+// continuation could have followed. A reader may return its error along with several
+// lines, so p.readErr alone says nothing about lines that have input after them.
+func (p *parser) maybeTruncated() bool {
+	return p.readErr != nil && p.pos == p.end
+}
+
 // dropLine reports err, the reason the current line is not a usable property.
 func (p *parser) dropLine(state parserState, propertyName string, err error) error {
-	if p.readErr != nil {
+	if p.maybeTruncated() {
 		// The line may be truncated, so it is not the input that is wrong.
 		return nil
 	}
@@ -740,7 +749,9 @@ func (p *parser) consumeLenientEmptyLine() bool {
 	if p.end-p.pos == 1 && p.eof {
 		p.pos++
 		p.physicalLines++
-		p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+		if p.readErr == nil { // otherwise more of the line may have followed the '\r'
+			p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+		}
 		return true
 	}
 	return false
@@ -751,7 +762,20 @@ func (p *parser) consumeLenientEmptyLine() bool {
 // caller to reject.
 func (p *parser) nextPhysicalLine() ([]byte, bool) {
 	for {
-		if i := bytes.IndexByte(p.buf[p.pos:p.end], '\n'); i >= 0 {
+		i := bytes.IndexByte(p.buf[p.pos:p.end], '\n')
+		for i < 0 && !p.eof {
+			// Search only the new bytes, so that short reads do not search a long line
+			// again and again. The count is relative to p.pos because fill moves the
+			// unread bytes.
+			searched := p.end - p.pos
+			if !p.fill() {
+				break
+			}
+			if j := bytes.IndexByte(p.buf[p.pos+searched:p.end], '\n'); j >= 0 {
+				i = searched + j
+			}
+		}
+		if i >= 0 {
 			line := dropCR(p.buf[p.pos : p.pos+i])
 			p.pos += i + 1
 			p.physicalLines++
@@ -763,20 +787,20 @@ func (p *parser) nextPhysicalLine() ([]byte, bool) {
 			p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
 			continue
 		}
-		if p.eof {
-			if p.pos < p.end {
-				line := dropCR(p.buf[p.pos:p.end])
-				p.pos = p.end
-				p.physicalLines++
-				if len(line) != 0 || !p.lenient {
-					return line, true
-				}
-				p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
-				return nil, false
-			}
+		// The input has ended, so what is left is a line without a line ending.
+		if p.pos == p.end {
 			return nil, false
 		}
-		p.fill()
+		line := dropCR(p.buf[p.pos:p.end])
+		p.pos = p.end
+		p.physicalLines++
+		if len(line) != 0 || !p.lenient {
+			return line, true
+		}
+		if p.readErr == nil { // otherwise more of the line may have followed the '\r'
+			p.problems = append(p.problems, &ParseError{Line: p.physicalLines, Err: icalerr.ErrInvalidCalendarEmptyLine})
+		}
+		return nil, false
 	}
 }
 
@@ -791,6 +815,11 @@ func (p *parser) nextLogicalLine() ([]byte, bool) {
 	}
 	p.line = p.physicalLines
 	if len(line) == 0 {
+		if p.buf[p.pos-1] == '\n' {
+			// The caller stops at this line, which is invalid whatever follows it. An
+			// error the reader returned along with it comes later in the input.
+			p.readErr = nil
+		}
 		return line, true
 	}
 
